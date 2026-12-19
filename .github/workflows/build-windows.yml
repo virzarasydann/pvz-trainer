@@ -25,9 +25,11 @@ jobs:
       - name: Build release exe
         run: cargo build --release --target i686-pc-windows-msvc
 
-      - name: Upload trainer exe
+      - name: Upload trainer exe and build profiles
         uses: actions/upload-artifact@v4
         with:
           name: pvz-trainer-windows
-          path: target/i686-pc-windows-msvc/release/pvz-trainer.exe
+          path: |
+            target/i686-pc-windows-msvc/release/pvz-trainer.exe
+            profile-*.toml
           if-no-files-found: error
