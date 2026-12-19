@@ -25,11 +25,16 @@ jobs:
       - name: Build release exe
         run: cargo build --release --target i686-pc-windows-msvc
 
+      - name: Stage exe and build profiles together
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/i686-pc-windows-msvc/release/pvz-trainer.exe dist/
+          Copy-Item profile-*.toml dist/
+
       - name: Upload trainer exe and build profiles
         uses: actions/upload-artifact@v4
         with:
           name: pvz-trainer-windows
-          path: |
-            target/i686-pc-windows-msvc/release/pvz-trainer.exe
-            profile-*.toml
+          path: dist/
           if-no-files-found: error
