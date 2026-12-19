@@ -125,8 +125,17 @@ Runtime tests per feature are still required before enabling them.
   modes. Runtime test per plant required.
 - Flower Pot scope DECIDED by user 2026-12-19: bypass it fully. All
   plants may be planted in the pool without a Lily Pad and on the roof
-  without a Flower Pot. The simple patch opening those tiles for every
-  plant is therefore in scope for Task 4.
+  without a Flower Pot.
+- Terrain patch sites proven static in CanPlantAt (original bytes
+  verified from the exe file): pool check 0x410BDD `75 27` -> `EB 27`
+  skips the return-11 pool rejection; roof check 0x410C45 `75 0F` ->
+  `EB 0F` skips return 5; water-plant gate 0x410E4B `75 0F` -> `EB 0F`
+  lets Lily Pad/Tangle Kelp/Sea-shroom plant on land and roof;
+  Spikeweed/Spikerock pool 0x410BB0 `74 11` -> `90 90` and roof
+  0x410BB9 `75 08` -> `90 90`. Occupied-tile rejection (return 1 at
+  0x410D71) stays intact, as do forbidden grid tiles and the Pumpkin,
+  Coffee Bean, and Grave Buster paths. Runtime behaviour of plants in
+  unnatural terrain still needs per-case testing.
 
 ### Zombie damage (one hit)
 - Zombie pool board+0xA8, element 0x168: +0xC8 body health, +0xD0

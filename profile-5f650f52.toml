@@ -107,3 +107,26 @@ shield2_health_offset = 0xDC
 extra_health_offset = 0xE4
 take_damage_fn = 0x542180
 take_damage_entry_bytes = "53 55 8b 6c 24 0c 56 57"
+
+[placement.terrain]
+status = "proven_static"
+scope = "all plants in pool without Lily Pad and on roof without Flower Pot; occupied-tile rule kept"
+grid_board_offset = 0x180
+grid_pool_value = 3
+is_pool_fn = 0x40F6F0
+is_roof_fn = 0x41EE90
+pool_check_addr = 0x410BDD
+pool_check_original_bytes = "75 27"
+pool_check_patch_bytes = "EB 27"
+roof_check_addr = 0x410C45
+roof_check_original_bytes = "75 0F"
+roof_check_patch_bytes = "EB 0F"
+water_plant_gate_addr = 0x410E4B
+water_plant_gate_original_bytes = "75 0F"
+water_plant_gate_patch_bytes = "EB 0F"
+spike_pool_check_addr = 0x410BB0
+spike_pool_check_original_bytes = "74 11"
+spike_pool_check_patch_bytes = "90 90"
+spike_roof_check_addr = 0x410BB9
+spike_roof_check_original_bytes = "75 08"
+spike_roof_check_patch_bytes = "90 90"
