@@ -14,3 +14,9 @@ Run by user on Windows PC from GitHub artifact, checked by Muse.
   checks all passed on his PC: float above game, minimize/restore,
   game closed and reopened while attached, close/reopen with settings.
   (User attestation; Muse did not independently observe these steps.)
+- Revision 2 binary (commit 0eead6b) retested 2026-12-19 19:47 +07:
+  trainer started before the game showing "Not attached", game then
+  opened (pid 8120), trainer attached by itself, "Build 5f650f52
+  matched". Observed directly by Muse on the Windows PC.
+  Still not explicitly recorded: 10x clean attach/detach, elevation
+  message.
