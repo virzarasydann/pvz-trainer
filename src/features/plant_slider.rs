@@ -65,7 +65,7 @@ fn resolve_target_slot(
     last_clicked_slot: Option<u8>,
     fallback_slot: u8,
 ) -> Result<u8, FeatureError> {
-    if let Some(slot) = read_cursor_packet_index(backend, profile, board, false)? {
+    if let Some(slot) = read_selected_cursor_slot(backend, profile, board)? {
         if is_populated_slot(backend, profile, seed_bank, slot)? {
             return Ok(slot);
         }

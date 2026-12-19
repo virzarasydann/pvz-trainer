@@ -181,6 +181,18 @@ fn resolves_slot_from_cursor_then_last_clicked_then_fallback() {
 }
 
 #[test]
+fn ignores_stale_cursor_packet_index_when_not_in_plant_mode() {
+    let profile = load_profile();
+    // Stale packet_index = 1 while cursor mode = 0 (not holding a seed)
+    let mut mem = TrackingMemory::new();
+    seed_level(&mut mem, 1, 0, &[0, 3, 4]);
+    let mut mgr = PatchManager::new(mem);
+
+    let chosen = plant_slider::set_packet_plant(&mut mgr, &profile, 34, Some(2), 0).unwrap();
+    assert_eq!(chosen, 2);
+}
+
+#[test]
 fn rejects_empty_target_slots_without_writing_memory() {
     let profile = load_profile();
     let mut mem = TrackingMemory::new();
