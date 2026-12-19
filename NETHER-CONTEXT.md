@@ -31,10 +31,11 @@ Spec visual `DESIGN.md` sudah diterapkan (`src/ui.rs`, screenshot di
   slot dari `cursor.packet_index` (saat `mode == 1`) -> `last_clicked_slot` ->
   `target_seed_slot` (default 0). Imitater 48 disabled (nol write). ID >= 53
   ditolak (nol write).
-- Task 4: full terrain + prerequisite bypass pada 5 situs terkoreksi dari
-  `TASK0-REPORT.md` (`0x46B980`, `0x410BDD`, `0x410C45`, `0x410E4D`,
-  `0x410BB0`). Semua byte diverifikasi sebelum patch apa pun; rollback bila
-  gagal; restore saat uncheck dan tutup trainer.
+- Task 4: full terrain + prerequisite bypass pada 7 situs terverifikasi
+  (`0x46B980`, `0x4205A0`, `0x410BDD`, `0x410C45`, `0x410E4D`, `0x410E30`,
+  `0x410BB0`). `0x4205A0` (`HasUpgradePrereq`) dan `0x410E30` ditambahkan
+  setelah Cattail gagal di `7e2dfe6`. Semua byte diverifikasi sebelum patch;
+  rollback bila gagal; restore saat uncheck dan tutup trainer.
 - Branch `wip/tasks-2-5` lokal **tidak** di-merge sekaligus.
 
 ## Status
@@ -44,14 +45,17 @@ Spec visual `DESIGN.md` sudah diterapkan (`src/ui.rs`, screenshot di
 - Task 2: Lolos (`MANUAL-GATE-task2.md`, `ade15a5`). Sisa terbuka: redup
   packet tak terjangkau saat recharge-only.
 - Task 3: Lolos (`MANUAL-GATE-task3.md`, `cdaa64e`).
-- Task 4: Kode selesai dan dideploy via SSH ke `C:\Users\VirzaAbsyar\pvz-trainer\`
-  (PID `16084`), 33/33 test pass, build `i686-pc-windows-gnu` release bersih.
-  **Menunggu acceptance Windows** sebelum Task 5 dimulai.
+- Task 4 (rev 2): Fix Cattail selesai (`0x4205A0` + `0x410E30`), dideploy
+  via SSH ke `C:\Users\VirzaAbsyar\pvz-trainer\` (`pvz-trainer.exe` +
+  `profile-5f650f52.toml`, PID `16188`, attached ke PID `6372`), 33/33 test
+  pass, build `i686-pc-windows-gnu` release bersih. **Menunggu re-acceptance
+  Windows** sebelum Task 5 dimulai.
 
 ## Langkah berikutnya
-1. Muse jalankan acceptance Windows Task 4 (tanaman darat di kolam, tanaman
-   di atap tanpa pot, Lily Pad/Tangle Kelp/Sea-shroom di darat, Spikeweed di
-   Lily Pad & Flower Pot, Spikeweed di tanah/kolam/atap kosong tanpa crash,
-   tile terisi tetap ditolak, tanaman benar-benar berfungsi, uncheck restore).
+1. Muse / user jalankan ulang acceptance Windows Task 4 rev 2 (lihat
+   `REPORT-task4.md`): Cattail tanpa Lily Pad di darat/air, Gold Magnet 45,
+   Cob Cannon 47 uji dua tile, catatan jujur perilaku Lily Pad di darat,
+   Tangle Kelp/Sea-shroom di darat, Spikeweed di Lily Pad/Flower Pot/kosong,
+   tile terisi tetap ditolak, uncheck restore.
 2. Setelah Task 4 lolos, lanjut Task 5 (auto 5 Jalapeno/Cherry Bomb — butuh
-   dump prolog `0x40FA10`/`0x40F710` & offset `row_count` dari exe).
+   verifikasi prolog `0x40FA10`/`0x40F710` & offset `row_count` dari exe).

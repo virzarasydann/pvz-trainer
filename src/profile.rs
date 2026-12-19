@@ -151,6 +151,9 @@ pub struct PlacementTerrainSection {
     pub water_plant_gate_addr: u32,
     pub water_plant_gate_original_bytes: String,
     pub water_plant_gate_patch_bytes: String,
+    pub cattail_pool_mode_addr: Option<u32>,
+    pub cattail_pool_mode_original_bytes: Option<String>,
+    pub cattail_pool_mode_patch_bytes: Option<String>,
     pub spike_terrain_check_addr: u32,
     pub spike_terrain_check_original_bytes: String,
     pub spike_terrain_check_patch_bytes: String,
@@ -166,6 +169,9 @@ pub struct PlacementSection {
     pub is_upgrade_original_bytes: String,
     pub is_upgrade_patch_bytes: String,
     pub get_plants_on_lawn_fn: u32,
+    pub has_upgrade_prereq_fn: Option<u32>,
+    pub has_upgrade_prereq_original_bytes: Option<String>,
+    pub has_upgrade_prereq_patch_bytes: Option<String>,
     pub terrain: Option<PlacementTerrainSection>,
 }
 

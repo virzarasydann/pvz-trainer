@@ -96,6 +96,9 @@ is_upgrade_fn = 0x46B980
 is_upgrade_original_bytes = "83 f8 28"
 is_upgrade_patch_bytes = "32 c0 c3"
 get_plants_on_lawn_fn = 0x40FCA0
+has_upgrade_prereq_fn = 0x4205A0
+has_upgrade_prereq_original_bytes = "51 53 57"
+has_upgrade_prereq_patch_bytes = "B0 01 C3"
 
 [zombie]
 status = "proven_static"
@@ -124,6 +127,9 @@ roof_check_patch_bytes = "EB 0F"
 water_plant_gate_addr = 0x410E4D
 water_plant_gate_original_bytes = "75 0F"
 water_plant_gate_patch_bytes = "EB 0F"
+cattail_pool_mode_addr = 0x410E30
+cattail_pool_mode_original_bytes = "74 52"
+cattail_pool_mode_patch_bytes = "90 90"
 spike_terrain_check_addr = 0x410BB0
 spike_terrain_check_original_bytes = "74 11"
 spike_terrain_check_patch_bytes = "EB 20"
