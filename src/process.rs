@@ -100,6 +100,10 @@ pub fn is_candidate_exe(name: &str) -> bool {
         .any(|candidate| candidate.eq_ignore_ascii_case(name))
 }
 
+pub fn is_matching_module_name(module_name: &str, exe_name: &str) -> bool {
+    module_name.eq_ignore_ascii_case(exe_name)
+}
+
 #[cfg(not(windows))]
 pub struct GameProcess {
     info: ProcessInfo,
@@ -151,8 +155,9 @@ mod win {
         FlushInstructionCache, ReadProcessMemory, WriteProcessMemory,
     };
     use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Module32FirstW, Process32FirstW, Process32NextW, MODULEENTRY32W,
-        PROCESSENTRY32W, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
+        CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Process32FirstW, Process32NextW,
+        MODULEENTRY32W, PROCESSENTRY32W, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32,
+        TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Memory::{
         VirtualAllocEx, VirtualFreeEx, VirtualProtectEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE,
@@ -207,8 +212,17 @@ mod win {
                 return Err(ProcessError::Os("VirtualAllocEx returned null".to_string()));
             }
             let addr = ptr as usize;
-            u32::try_from(addr)
-                .map_err(|_| ProcessError::Os(format!("Allocated address 0x{addr:X} exceeds 32-bit range")))
+            match u32::try_from(addr) {
+                Ok(addr32) => Ok(addr32),
+                Err(_) => {
+                    unsafe {
+                        let _ = VirtualFreeEx(self.handle(), ptr, 0, MEM_RELEASE);
+                    }
+                    Err(ProcessError::Os(format!(
+                        "Allocated address 0x{addr:X} exceeds 32-bit range; allocation freed"
+                    )))
+                }
+            }
         }
 
         pub fn free_code_cave(&mut self, addr: u32) -> Result<(), ProcessError> {
@@ -320,7 +334,7 @@ mod win {
         Ok(found)
     }
 
-    fn query_main_module(pid: u32) -> Result<(u32, u32), AttachError> {
+    fn query_main_module(pid: u32, exe_name: &str) -> Result<(u32, u32), AttachError> {
         let snap = unsafe {
             CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
         }
@@ -333,9 +347,21 @@ mod win {
         };
         unsafe { Module32FirstW(snap, &mut entry) }
             .map_err(|e| AttachError::Os(format!("Module32FirstW failed: {e}")))?;
-        let base = u32::try_from(entry.modBaseAddr as usize)
-            .map_err(|_| AttachError::Os("Main module base exceeds 32-bit range".to_string()))?;
-        Ok((base, entry.modBaseSize))
+        loop {
+            let mod_name = utf16_z_to_string(&entry.szModule);
+            if is_matching_module_name(&mod_name, exe_name) {
+                let base = u32::try_from(entry.modBaseAddr as usize).map_err(|_| {
+                    AttachError::Os("Main module base exceeds 32-bit range".to_string())
+                })?;
+                return Ok((base, entry.modBaseSize));
+            }
+            if unsafe { Module32NextW(snap, &mut entry) }.is_err() {
+                break;
+            }
+        }
+        Err(AttachError::Os(format!(
+            "Main module '{exe_name}' not found in process {pid}"
+        )))
     }
 
     fn query_exe_path(handle: HANDLE) -> Result<PathBuf, AttachError> {
@@ -389,7 +415,7 @@ mod win {
                 return Err(e);
             }
         };
-        let (module_base, module_size) = match query_main_module(pid) {
+        let (module_base, module_size) = match query_main_module(pid, &exe_name) {
             Ok(m) => m,
             Err(e) => {
                 unsafe {

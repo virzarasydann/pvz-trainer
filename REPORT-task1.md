@@ -1,86 +1,67 @@
-# Report — Task 1: Rust Skeleton (floating window, attach/detach, patch manager)
+# Report — Task 1: Rust Skeleton (revision 2, review defects fixed)
 
 Date: 2026-12-19. Executor: Antigravity (ThinkPad Linux, `virza-thinkpad-x240`).
 Plan reference: `PLAN.md` Task 1. Profile consumed: `profile-5f650f52.toml`.
+Supersedes initial `REPORT-task1.md` after Muse review.
 
 ## Summary
 
-Created the Cargo project, initialized Git on `main`, and implemented the Task 1 skeleton with strict TDD (failing tests watched first, then minimal implementation, then green suite and clean build). All five checklist features and the plant slider render disabled with plain-language reason tooltips, matching `PLAN.md` Task 1 Step 3.
+Fixed all five minor defects flagged by Muse in Task 1 without starting Task 2 on `main` or modifying `src/ui.rs`. Re-ran the full test suite and rebuilt the 32-bit Windows release binary via `i686-pc-windows-gnu`.
 
-### Files Created
-- `.gitignore`, `Cargo.toml`, `Cargo.lock`
-- `src/lib.rs`
-- `src/main.rs` (viewport `300x420`, always-on-top, undecorated custom title bar, clean worker shutdown on exit, log + settings next to executable)
-- `src/logging.rs` (minimal file logger next to binary, filtered to `pvz_trainer` INFO and external crate WARN+)
-- `src/plants.rs` (`PLANTS: &[PlantDef]` with 53 entries IDs `0..=52`, upgrade prerequisites, warning flags on Sunflower/Marigold/Imitater/Explode-o-nut/Giant Wall-nut/Sprout/Backwards Repeater; Imitater marked `experimental: true`)
-- `src/process.rs` (`MemoryBackend` trait using 32-bit `u32` target addresses, exact case-insensitive matching for `PlantsVsZombies.exe` and `popcapgame1.exe` only, SHA-256 disk hashing, Win32 backend under `#[cfg(windows)]` with `TH32CS_SNAPMODULE32`, `VirtualProtectEx`, `FlushInstructionCache`, `VirtualAllocEx`/`VirtualFreeEx`, and non-Windows stub returning `AttachError::UnsupportedPlatform`)
-- `src/patch.rs` (`PatchManager<B: MemoryBackend>` verifying original bytes before write, rejecting empty/mismatched/duplicate/overlapping patches, restoring LIFO on `restore`, `restore_all`, and `Drop`)
-- `src/profile.rs` (serde/toml structs matching every section of `profile-5f650f52.toml`, hex parser, hash-matched loader, `Settings` load/save)
-- `src/worker.rs` (10 Hz worker loop over channel, owns `PatchManager<GameProcess>`, detects exited game handles via `is_alive()` and calls `discard_all()` without writing to stale handles, re-attaches and re-hashes fresh)
-- `src/ui.rs` (egui floating window with custom draggable title bar, minimize/close buttons, connection state block with empty/searching/attached/error states, 5 checkboxes, plant slider with prev/next buttons and warnings)
-- `tests/plants_table.rs`, `tests/patch_manager.rs`, `tests/profile_parse.rs`, `tests/process_match.rs`
+Note on `DESIGN.md`: `DESIGN.md` is acknowledged as the Task 7 polish spec (`#0B0C0E` chrome, `#121316` pane, `rgba(255,255,255,.07)` hairlines, `#5E6AD2` indigo reserved for active/primary state, Inter 13px, tabular-nums, 32-36px rows, pill tags, kbd chips, 120ms transitions, reduced-motion, WCAG AA). `src/ui.rs` was not modified in this pass, so no UI changes conflict with it.
 
-## Verified (ThinkPad Linux)
+Note on local WIP: prior Tasks 2 to 4 commits and Task 5 draft written before the review message arrived are parked on local-only branch `wip/tasks-2-5` (not pushed to `origin`). `main` and `origin/main` stay at Task 1 until Muse approves this report.
 
-1. **TDD RED:** Ran `cargo test` before creating `src/`. Failed as expected with `E0433: cannot find module or crate pvz_trainer` across `plants_table`, `patch_manager`, and `profile_parse`.
-2. **TDD GREEN + full suite:** `cargo test` passed 13/13 tests with 0 warnings:
-   - `tests/patch_manager.rs`: 5 passed (refuses mismatch, applies/restores on uncheck, restores on drop, rejects duplicate/overlap, rejects length mismatch/empty).
-   - `tests/plants_table.rs`: 4 passed (53 entries in order, key names, risky plant flags, upgrade prerequisites).
-   - `tests/profile_parse.rs`: 2 passed (parses actual `profile-5f650f52.toml`, case-insensitive full SHA-256 match/miss).
-   - `tests/process_match.rs`: 2 passed (exact exe matching only, plant label format without em dash).
-3. **Build:** `cargo build` succeeded cleanly (0 warnings, dev profile).
-4. **R-02 check:** `grep -rn "—" src/ tests/` returned 0 matches.
-5. **Contrast check (WCAG AA):** Computed luminance ratios via Python for all UI color pairs. Lowest ratio: `#8E978B` disabled text on `#232723` surface = `5.01:1` (PASS >= 4.5:1). Primary text `#ECEFE9` on `#181B18` = `14.97:1`.
-6. **Linux X11 smoke launch:** `DISPLAY=:0.0 timeout -s INT 2 ./target/debug/pvz-trainer` started with no panic and produced clean filtered `pvz-trainer.log`:
-   - `INFO pvz_trainer: Starting PvZ Trainer v0.1.0`
-   - `WARN winit::platform_impl::linux::x11::window: To avoid a WM bug, disabling resizing has no effect on Xfwm4`
-7. **Windows API signature check:** Manually checked cached `windows-0.58.0` crate source for `STILL_ACTIVE`, `ERROR_ACCESS_DENIED`, `WIN32_ERROR::to_hresult`, `CreateToolhelp32Snapshot`, `Process32FirstW`, `Module32FirstW`, `QueryFullProcessImageNameW`, `ReadProcessMemory`, `WriteProcessMemory`, `FlushInstructionCache`, `VirtualProtectEx`, `VirtualAllocEx`, `VirtualFreeEx`.
+## Defects Fixed (with evidence)
 
-## Crashes
+1. **10 Hz attach/profile error log spam (`src/worker.rs`)**
+   - Problem: `Profile load failed` logged unconditionally on failure, and alternating attach errors could repeat at 10 Hz.
+   - Fix: Added `ErrorLogGate` (`attach_error_gate` and `profile_error_gate`). Identical consecutive error strings are suppressed until the error text changes, the operation succeeds (`Ok(proc)` / `Ok(_)`), or the game exits.
+   - Evidence: `tests/task1_defects.rs::error_log_gate_suppresses_repeated_identical_errors` (PASS) + code inspection of `apply_profile_lookup` and `run_worker`.
 
-None observed in unit tests or Linux X11 smoke launch. No Windows game run has occurred yet.
+2. **Profile-load error without retry (`src/worker.rs`)**
+   - Problem: On `load_profile_for_hash` error, `manager = Some(PatchManager::new(proc))` prevented re-running the profile lookup even after the user fixed or added `profile-*.toml`.
+   - Fix: Added `ProfileRetryState` (`PROFILE_RETRY_INTERVAL = 2s`) and `apply_profile_lookup`. While attached with `active_profile.is_none()`, the worker retries `load_profile_for_hash` every 2 seconds without calling `OpenProcess` or re-hashing the `.exe` at 10 Hz. Resets cleanly on game exit.
+   - Evidence: `tests/task1_defects.rs::profile_retry_waits_for_interval_and_resets_cleanly` (PASS) + code inspection of `run_worker`.
 
-## Not Yet Verified (requires Windows laptop / Muse)
+3. **`query_main_module` did not verify module name (`src/process.rs`)**
+   - Problem: Returned the first `Module32FirstW` entry without checking that its name matched the target `.exe`.
+   - Fix: Passed `exe_name` into `query_main_module(pid, exe_name)`, looped `Module32FirstW`/`Module32NextW`, checked exact case-insensitive match via `is_matching_module_name(&mod_name, exe_name)`, and returned `AttachError::Os("Main module '...' not found...")` if no match exists.
+   - Evidence: `tests/task1_defects.rs::matches_exact_module_name_case_insensitively` (PASS) + `Module32NextW` signature verified against cached `windows-0.58.0` crate source + `i686-pc-windows-gnu` release build.
 
-- **Windows compilation:** `#[cfg(windows)]` module in `src/process.rs` has not been compiled with a Windows target (ThinkPad only has `x86_64-unknown-linux-gnu`; no `mingw-w64` or MSVC).
-- **Task 1 Step 5 manual gate:** Floating always-on-top window over PvZ on Windows, 10x attach/detach cycle, starting trainer before game, closing/restarting game while attached, elevation error message check, and interactive click-through of Minimize and Close buttons on Windows.
-- **Settings persistence on normal close:** Not exercised in `SIGINT` timeout smoke run; requires clicking Close button on GUI.
-- **Feature runtime behavior (Tasks 2 to 6):** All five features and the plant slider remain disabled in Task 1.
+4. **`allocate_code_cave` leak when address exceeds `u32` (`src/process.rs`)**
+   - Problem: On 64-bit Windows, returning `Err` from `u32::try_from(addr)` skipped `VirtualFreeEx`, leaking the remote allocation.
+   - Fix: Calls `VirtualFreeEx(self.handle(), ptr, 0, MEM_RELEASE)` before returning `Err(ProcessError::Os("Allocated address ... exceeds 32-bit range; allocation freed"))`.
+   - Evidence: Verified by code inspection and `i686-pc-windows-gnu` compile. Runtime triggering is unreachable on 32-bit `i686` targets and unexecuted on Linux.
 
-## Rulings & Decisions Flagged for Muse / User
+5. **Inaccurate LIFO claim in `REPORT-task1.md`**
+   - Problem: Revision 1 stated `restore`, `restore_all`, and `Drop` all restore LIFO.
+   - Correction: In `src/patch.rs`, `restore(id)` removes the requested patch directly by ID (`self.applied.remove(idx)`, arbitrary order). Only `restore_all()` (and `Drop`, which calls `restore_all()`) pops patches in LIFO order.
 
-1. **`PatchManager<B: MemoryBackend>` owns `B`:** Guarantees `Drop` restores original bytes automatically (Task 1 Step 1). Task 2 to 6 feature functions should accept `&mut PatchManager<GameProcess>` (using `backend()` / `backend_mut()`). Cost if changed: small signature refactor when Task 2 starts.
-2. **UI label separator (`ID: Name` vs `ID — Name`):** `PLAN.md` writes `ID — Name`, while `antislop` R-02 forbids em dash (`—`) in UI text. Implemented `ID: Name` (`0: Peashooter`). Confirm whether to keep `:` or grant an explicit R-02 override for `—`.
-3. **Log filtering:** Restricted `pvz-trainer.log` to `pvz_trainer` INFO and external crate WARN+ because `zbus`/`tracing` INFO spam filled the log on Linux.
-4. **Open Task 4 scope question (carried from `TASK0-REPORT.md`):** Flower Pot in pool and plants on roof without pot: a single simple patch opens terrain for every plant, not just Flower Pot. Decide scope before Task 4.
+## Files Changed in Revision 2
+- `src/process.rs` (`is_matching_module_name`, `query_main_module` iteration + name check, `allocate_code_cave` free on overflow)
+- `src/worker.rs` (`ErrorLogGate`, `ProfileRetryState`, `apply_profile_lookup`, clean reset on exit)
+- `tests/task1_defects.rs` (3 unit tests written RED first, then GREEN)
+- `REPORT-task1.md` (this file)
 
-## antislop Delivery Gate (Task 1, mode: during)
+## Test & Build Evidence
 
-Design Read: *compact floating desktop utility trainer for an offline single-player PvZ PC player, in a high-contrast utilitarian tool language, dial ENERGY 1 / RHYTHM 1 / MOTION 1.*
+- **TDD RED:** `cargo test --test task1_defects` failed before production edits (`E0432`: `is_matching_module_name`, `ErrorLogGate`, `ProfileRetryState` not found).
+- **TDD GREEN + full host suite:** `cargo test` passed **16/16 tests, 0 failed, 0 warnings**:
+  - `tests/patch_manager.rs`: 5 passed
+  - `tests/plants_table.rs`: 4 passed
+  - `tests/process_match.rs`: 2 passed
+  - `tests/profile_parse.rs`: 2 passed
+  - `tests/task1_defects.rs`: 3 passed
+- **Windows cross-build (mingw):** `cargo build --release --target i686-pc-windows-gnu` exited 0 with 0 warnings; output `target/i686-pc-windows-gnu/release/pvz-trainer.exe` (14M).
+- **R-02 check:** No UI copy changed; label `ID: Name` kept per review decision.
 
-- **Block 1 (Hard Gate):**
-  - R-02 PASS: 0 em dashes in `src/` and `tests/` (verified via grep); `PLAN.md` conflict flagged above.
-  - R-03 N/A: fixed 300x420 Windows desktop utility window (no mobile breakpoints in spec).
-  - R-17/R-18/R-36/R-38 PASS: no invented stats, testimonials, claims, or filler content; status shows real process/hash or honest waiting/error text.
-  - R-23 PASS: no invented logos, avatars, or assets; text-only title `PvZ Trainer`.
-  - R-24/R-28 PASS: no navbar and no FAQ.
-  - R-25 PASS: all color pairs verified >= 5.01:1 via Python luminance calculation.
-  - R-26 PASS: Minimize and Close buttons wired to `ViewportCommand`; unimplemented Task 2 to 6 controls are visibly disabled with explicit tooltips explaining which task enables them.
-  - R-27 PASS: explicit Searching, NotRunning, Attached (matched/unmatched profile), and Error states with next-action text.
-  - R-32 PASS: native egui focus order with visible `#6BBF59` focus/active stroke (`Stroke::new(1.5_f32, ACCENT)`). Full keyboard click-through on Windows remains pending.
-  - R-33 PASS: built directly in Rust source, no external patching scripts.
-  - R-34 PASS: single fixed dark utility theme (reason: floats over bright PvZ lawn without distracting glare).
-  - R-35 PARTIAL (honest gap): unit tests, build, and X11 startup ran cleanly; interactive click-through of Minimize/Close and Windows attach/detach require Windows manual gate (Task 1 Step 5).
-  - R-37 PASS: direction taken from `PLAN.md` UI constraint and declared in Design Read above.
-  - R-39 PASS: distinct enabled/hovered/active/disabled visuals, `PointingHand` on enabled buttons and `NotAllowed` on disabled controls, no continuous motion.
-  - R-40 N/A: native egui desktop binary (no HTML media/scripts/Lighthouse claims).
-- **Block 2 (Purpose-Gate):**
-  - R-01 PASS: flat colors only, zero gradients/glows.
-  - R-04 PASS: no Lucide icons or emojis; plain glyphs `×`, `_`, `<`, `>` for standard window/stepper controls.
-  - R-06 PASS: default proportional sans for UI labels; monospace reserved for build hash prefix and `ID: Name` readout to avoid horizontal jitter.
-  - R-07/R-08/R-09/R-10/R-12/R-13/R-14/R-19/R-22 PASS: no background grid, button arrows, promo badges, glassmorphism, shadows, glow, cards, animations, or illustrations.
-- **Block 3 (Liveliness):**
-  - Dials `ENERGY 1 / RHYTHM 1 / MOTION 1` declared and matched; single focal area is the plant seed selector separated from the checklist; structural spacing between title bar, status block, features, and seed selector; single muted pea-green accent (`#6BBF59`) reserved for matched-attach dot and active/focus stroke; flat matte lawn-dark utility identity.
-- **Block 4 (Craftsmanship & Quality Locks):**
-  - C-1..C-5 PASS: every element traces directly to `PLAN.md`; disabled controls explicitly labeled with task numbers; zero fluff; explicit error/empty states; honest unverified gaps listed.
-  - R-05/R-11/R-15/R-16/R-20/R-21/R-29/R-30/R-31 PASS: compact utility stack (not a template), tight 3-4px radii, no buzzwords, dark theme justified by bright game overlay, 1 accent + neutrals + functional warning/error colors, original utilitarian layout.
+## Previously Verified (unchanged from revision 1 + `MANUAL-GATE-task1.md`)
+
+- `MANUAL-GATE-task1.md` records Windows PC manual gate run from CI artifact (`6f4bd1b`): 300x420 undecorated window, attached to `PlantsVsZombies.exe` pid 9728, hash `5f650f52`, profile matched, screenshot `evidence/manual-gate-matched.jpg`, user attestation for float/minimize/close/restart checks.
+
+## Not Yet Re-verified on Windows After Revision 2
+
+- Live Windows smoke test of the revised `query_main_module` loop, `ErrorLogGate` under elevation/access-denied, and 2s `ProfileRetryState` recovery when fixing or dropping a `profile-*.toml` file while attached.
+- Runtime triggering of `allocate_code_cave` overflow free path (64-bit-only edge case; CI and mingw target 32-bit `i686`).
+- Tasks 2 to 6 are paused on `main` pending Muse approval of this report.
