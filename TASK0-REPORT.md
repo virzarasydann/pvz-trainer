@@ -139,10 +139,12 @@ Runtime tests per feature are still required before enabling them.
   skips the return-11 pool rejection; roof check 0x410C45 `75 0F` ->
   `EB 0F` skips return 5; water-plant gate 0x410E4D `75 0F` -> `EB 0F` (corrected from 0x410E4B, which holds `84 C0`)
   lets Lily Pad/Tangle Kelp/Sea-shroom plant on land and roof;
-  Spikeweed/Spikerock: single jump at 0x410BB0 `74 11` -> `EB 24`
-  (jmp 0x410BD6), skipping both terrain rejections and the under-plant
-  check. An earlier two-NOP design was wrong: it made spike on a Lily
-  Pad or Flower Pot fall into return 12, breaking normal placement. Occupied-tile rejection (branch at 0x410D71 to return 1 at 0x410E84) stays intact, as do forbidden grid tiles and the Pumpkin,
+  Spikeweed/Spikerock: single jump at 0x410BB0 `74 11` -> `EB 20`
+  (jmp 0x410BD2), skipping both terrain rejections while still loading
+  the under-plant slot into edx at 0x410BD2. Jumping to 0x410BD6 would
+  skip that load and risk a null dereference on empty tiles. An
+  earlier two-NOP design was also wrong: it made spike on a Lily Pad
+  or Flower Pot fall into return 12, breaking normal placement. Occupied-tile rejection (branch at 0x410D71 to return 1 at 0x410E84) stays intact, as do forbidden grid tiles and the Pumpkin,
   Coffee Bean, and Grave Buster paths. Runtime behaviour of plants in
   unnatural terrain still needs per-case testing.
 
