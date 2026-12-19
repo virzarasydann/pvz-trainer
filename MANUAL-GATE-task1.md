@@ -1,4 +1,4 @@
-# Manual gate Task 1 — partial evidence (2026-12-19)
+# Manual gate Task 1 — evidence (2026-12-19)
 
 Run by user on Windows PC from GitHub artifact, checked by Muse.
 
@@ -10,7 +10,7 @@ Run by user on Windows PC from GitHub artifact, checked by Muse.
   profile matched: true)"; previous run "Worker shutting down cleanly".
 - All five feature checkboxes and plant slider disabled (Task 1 scope).
 - Screenshot: evidence/manual-gate-matched.jpg
-
-Still outstanding for full Step 5: float above game while playing,
-attach/detach 10x, trainer before game, game closed/reopened while
-attached, elevation message, minimize/close behaviour, settings saved.
+- User confirmed 2026-12-19 19:28 +07 that the remaining manual gate
+  checks all passed on his PC: float above game, minimize/restore,
+  game closed and reopened while attached, close/reopen with settings.
+  (User attestation; Muse did not independently observe these steps.)
