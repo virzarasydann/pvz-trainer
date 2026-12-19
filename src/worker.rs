@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::features::{plant_slider, read_board, recharge, sun, FeatureError};
+use crate::features::{bypass, plant_slider, read_board, recharge, sun, FeatureError};
 use crate::patch::PatchManager;
 use crate::plants::{get_plant, MAX_PLANT_ID};
 use crate::process::{attach, AttachError, GameProcess, HotkeyPoller, ProcessInfo};
@@ -118,7 +118,7 @@ impl FeatureKind {
         match self {
             FeatureKind::UnlimitedSun => "Waiting for game process and matching profile.",
             FeatureKind::UnlimitedRecharge => "Waiting for game process and matching profile.",
-            FeatureKind::BypassPrerequisites => "Disabled until Task 4.",
+            FeatureKind::BypassPrerequisites => "Waiting for game process and matching profile.",
             FeatureKind::AutoFive => "Disabled until Task 5.",
             FeatureKind::OneHit => "Disabled until Task 6.",
         }
@@ -406,6 +406,20 @@ fn refresh_feature_availability(
             s.reason = Some(e.to_string());
         }
     }
+
+    match bypass::verify_profile(mgr.backend(), profile) {
+        Ok(()) => {
+            let s = &mut snapshot.features[FeatureKind::BypassPrerequisites.index()];
+            s.available = true;
+            s.reason = None;
+        }
+        Err(e) => {
+            let s = &mut snapshot.features[FeatureKind::BypassPrerequisites.index()];
+            s.available = false;
+            s.enabled = false;
+            s.reason = Some(e.to_string());
+        }
+    }
 }
 
 fn run_worker(
@@ -445,6 +459,9 @@ fn run_worker(
                         FeatureKind::UnlimitedSun => sun::set_enabled(mgr, profile, requested),
                         FeatureKind::UnlimitedRecharge => {
                             recharge::set_enabled(mgr, profile, requested)
+                        }
+                        FeatureKind::BypassPrerequisites => {
+                            bypass::set_enabled(mgr, profile, requested)
                         }
                         _ => {
                             log::info!("Feature toggle not yet enabled: {:?} -> {}", kind, requested);

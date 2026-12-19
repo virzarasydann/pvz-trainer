@@ -135,6 +135,29 @@ pub struct AddPlantSection {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct PlacementTerrainSection {
+    pub status: String,
+    pub scope: Option<String>,
+    pub grid_board_offset: u32,
+    pub grid_pool_value: u32,
+    pub is_pool_fn: u32,
+    pub is_roof_fn: u32,
+    pub pool_check_addr: u32,
+    pub pool_check_original_bytes: String,
+    pub pool_check_patch_bytes: String,
+    pub roof_check_addr: u32,
+    pub roof_check_original_bytes: String,
+    pub roof_check_patch_bytes: String,
+    pub water_plant_gate_addr: u32,
+    pub water_plant_gate_original_bytes: String,
+    pub water_plant_gate_patch_bytes: String,
+    pub spike_terrain_check_addr: u32,
+    pub spike_terrain_check_original_bytes: String,
+    pub spike_terrain_check_patch_bytes: String,
+    pub spike_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct PlacementSection {
     pub status: String,
     pub can_plant_at_fn: u32,
@@ -143,6 +166,7 @@ pub struct PlacementSection {
     pub is_upgrade_original_bytes: String,
     pub is_upgrade_patch_bytes: String,
     pub get_plants_on_lawn_fn: u32,
+    pub terrain: Option<PlacementTerrainSection>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -16,42 +16,42 @@ saja. Checklist: unlimited sun, unlimited recharge, bypass prasyarat penempatan
 + full terrain bypass (keputusan 2026-12-19: semua tanaman boleh di kolam
 tanpa Lily Pad dan di atap tanpa Flower Pot; aturan tile terisi tetap), auto 5
 Jalapeno/Cherry Bomb, one hit. Di bawahnya slider tanaman kiri/kanan ID 0-52.
-Spec visual `DESIGN.md` **sudah diterapkan** (diminta user 2026-12-19).
+Spec visual `DESIGN.md` sudah diterapkan (`src/ui.rs`, screenshot di
+`evidence/ui-design-*.png`).
 
 ## Keputusan terkunci
 - File exe game tidak diubah. Uncheck/tutup trainer mengembalikan byte asli.
 - Byte asli diverifikasi sebelum patch; tidak cocok berarti fitur mati.
-- Label UI `ID: Name` dipertahankan (patuh `antislop` R-02).
+- Label UI `ID: Name` dipertahankan (`antislop` R-02).
 - `PatchManager<B: MemoryBackend>` memiliki `B` agar `Drop` otomatis restore.
-- Sun freeze memakai `profile.sun.sun_cap` = `9990` (sesuai cap `AddSun`
-  `0x2706`, bukan `9999`).
-- Recharge memakai reset periodik 10 Hz pada packet terisi (`type` `0..=52`):
-  `counter=0, total=0, active=1, refreshing=0`; tabel tanaman `+0x14` tidak
-  diubah.
-- `PLAN.md` Task 3 diamendemen ke **seed-bank packet-transform**: tulis
-  `+0x38 = -1` lalu `+0x34 = plant_id`; resolusi slot: `cursor.packet_index`
-  (hanya saat `cursor.mode == 1`) -> `last_clicked_slot` -> `target_seed_slot`
-  (default 0). Crash rev 2 (Kernel-pult Fatal Error) dicatat sebagai hipotesis
-  probable (tanpa stack trace).
-- Imitater ID 48 **tetap eksperimental dan disabled** (nol write). ID >= 53
-  ditolak (nol write). Explode-o-nut 49 dan Giant Wall-nut 50 aktif.
+- Sun freeze memakai `profile.sun.sun_cap` = `9990` (cap `AddSun` `0x2706`).
+- Recharge reset periodik 10 Hz pada packet terisi (`type` `0..=52`):
+  `counter=0, total=0, active=1, refreshing=0`.
+- Task 3: seed-bank packet-transform (`+0x38 = -1`, `+0x34 = plant_id`),
+  slot dari `cursor.packet_index` (saat `mode == 1`) -> `last_clicked_slot` ->
+  `target_seed_slot` (default 0). Imitater 48 disabled (nol write). ID >= 53
+  ditolak (nol write).
+- Task 4: full terrain + prerequisite bypass pada 5 situs terkoreksi dari
+  `TASK0-REPORT.md` (`0x46B980`, `0x410BDD`, `0x410C45`, `0x410E4D`,
+  `0x410BB0`). Semua byte diverifikasi sebelum patch apa pun; rollback bila
+  gagal; restore saat uncheck dan tutup trainer.
 - Branch `wip/tasks-2-5` lokal **tidak** di-merge sekaligus.
 
 ## Status
 - Task 0: Selesai (`TASK0-REPORT.md`, `profile-5f650f52.toml`).
-- Task 1: Lolos (`MANUAL-GATE-task1.md`, 10/10 attach/detach).
-  - Sisa terbuka (non-blocker): pesan elevasi belum diuji (butuh UAC).
-- Task 2: Lolos (`MANUAL-GATE-task2.md`, commit `ade15a5`).
-  - Sisa terbuka: redup packet tak terjangkau saat recharge saja belum diuji.
-- Task 3 rev 4 + `DESIGN.md` UI: selesai di `main` (`REPORT-task3.md`),
-  31/31 test pass, screenshot UI di `evidence/ui-design-*.png`, build
-  `i686-pc-windows-gnu` release bersih. **Menunggu acceptance Windows**
-  sebelum Task 4.
+- Task 1: Lolos (`MANUAL-GATE-task1.md`, 10/10 attach/detach). Sisa terbuka:
+  pesan elevasi (butuh UAC).
+- Task 2: Lolos (`MANUAL-GATE-task2.md`, `ade15a5`). Sisa terbuka: redup
+  packet tak terjangkau saat recharge-only.
+- Task 3: Lolos (`MANUAL-GATE-task3.md`, `cdaa64e`).
+- Task 4: Kode selesai dan dideploy via SSH ke `C:\Users\VirzaAbsyar\pvz-trainer\`
+  (PID `16084`), 33/33 test pass, build `i686-pc-windows-gnu` release bersih.
+  **Menunggu acceptance Windows** sebelum Task 5 dimulai.
 
 ## Langkah berikutnya
-1. Muse jalankan acceptance Windows Task 3 rev 4: Kernel-pult tanpa crash,
-   slot non-pertama, Workflow A (klik-slide-cancel-klik-tanam) dan Workflow B
-   (klik-slide-tanam langsung), slide `0..=52`, tanam `49`/`50`/`51`/`52`,
-   `48` nol write, `PageUp`/`PageDown`, transform packet cooldown, cek icon &
-   cost, plus penilaian visual `DESIGN.md` di Windows.
-2. Setelah Task 3 lolos, lanjut Task 4 (full terrain + prerequisite bypass).
+1. Muse jalankan acceptance Windows Task 4 (tanaman darat di kolam, tanaman
+   di atap tanpa pot, Lily Pad/Tangle Kelp/Sea-shroom di darat, Spikeweed di
+   Lily Pad & Flower Pot, Spikeweed di tanah/kolam/atap kosong tanpa crash,
+   tile terisi tetap ditolak, tanaman benar-benar berfungsi, uncheck restore).
+2. Setelah Task 4 lolos, lanjut Task 5 (auto 5 Jalapeno/Cherry Bomb — butuh
+   dump prolog `0x40FA10`/`0x40F710` & offset `row_count` dari exe).

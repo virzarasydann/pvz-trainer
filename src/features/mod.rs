@@ -1,3 +1,4 @@
+pub mod bypass;
 pub mod plant_slider;
 pub mod recharge;
 pub mod sun;
