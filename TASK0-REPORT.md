@@ -123,9 +123,10 @@ Runtime tests per feature are still required before enabling them.
   Cattail on land or water without Lily Pad, occupied-tile rule stays.
   Side effect: upgrade packets lose special initial cooldown in some
   modes. Runtime test per plant required.
-- Flower Pot in pool / plants on roof without pot: a simple patch
-  would open those for every plant, not just the pot. Scope decision
-  needed before any patch there.
+- Flower Pot scope DECIDED by user 2026-12-19: bypass it fully. All
+  plants may be planted in the pool without a Lily Pad and on the roof
+  without a Flower Pot. The simple patch opening those tiles for every
+  plant is therefore in scope for Task 4.
 
 ### Zombie damage (one hit)
 - Zombie pool board+0xA8, element 0x168: +0xC8 body health, +0xD0

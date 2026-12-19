@@ -1,0 +1,33 @@
+name: Build Windows trainer
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (32-bit MSVC target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc
+
+      - name: Cargo check (Windows target)
+        run: cargo check --target i686-pc-windows-msvc
+
+      - name: Cargo test (host)
+        run: cargo test
+
+      - name: Build release exe
+        run: cargo build --release --target i686-pc-windows-msvc
+
+      - name: Upload trainer exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: pvz-trainer-windows
+          path: target/i686-pc-windows-msvc/release/pvz-trainer.exe
+          if-no-files-found: error
