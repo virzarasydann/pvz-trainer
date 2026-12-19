@@ -20,3 +20,12 @@ Run by user on Windows PC from GitHub artifact, checked by Muse.
   matched". Observed directly by Muse on the Windows PC.
   Still not explicitly recorded: 10x clean attach/detach, elevation
   message.
+- Attach/detach 10 cycles on revision 2 binary, run by Muse on the
+  Windows PC 2026-12-19 19:49-19:53 +07 with user permission: 10/10
+  clean. Each game close showed trainer "Not attached", each relaunch
+  attached by itself with "Build 5f650f52 matched", trainer pid 10628
+  never restarted, no crashes or dialogs. Game pids cycled
+  8120 -> 15332 -> 11060 -> 1828 -> 9156 -> 3964 -> 15012 -> 10064 ->
+  11188 -> 9028 -> 12508.
+  Remaining Step 5 item: elevation message, untested because it needs
+  a UAC approval from the user.
