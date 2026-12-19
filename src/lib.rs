@@ -1,3 +1,4 @@
+pub mod features;
 pub mod logging;
 pub mod patch;
 pub mod plants;

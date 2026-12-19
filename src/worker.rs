@@ -3,6 +3,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::features::{recharge, sun};
 use crate::patch::PatchManager;
 use crate::plants::MAX_PLANT_ID;
 use crate::process::{attach, AttachError, GameProcess, ProcessInfo};
@@ -105,11 +106,11 @@ impl FeatureKind {
 
     pub fn skeleton_disabled_reason(self) -> &'static str {
         match self {
-            FeatureKind::UnlimitedSun => "Disabled in Task 1 skeleton (lands in Task 2).",
-            FeatureKind::UnlimitedRecharge => "Disabled in Task 1 skeleton (lands in Task 2).",
-            FeatureKind::BypassPrerequisites => "Disabled in Task 1 skeleton (lands in Task 4).",
-            FeatureKind::AutoFive => "Disabled in Task 1 skeleton (lands in Task 5).",
-            FeatureKind::OneHit => "Disabled in Task 1 skeleton (lands in Task 6).",
+            FeatureKind::UnlimitedSun => "Waiting for game process and matching profile.",
+            FeatureKind::UnlimitedRecharge => "Waiting for game process and matching profile.",
+            FeatureKind::BypassPrerequisites => "Disabled until Task 4.",
+            FeatureKind::AutoFive => "Disabled until Task 5.",
+            FeatureKind::OneHit => "Disabled until Task 6.",
         }
     }
 }
@@ -300,6 +301,42 @@ fn apply_profile_lookup(
     }
 }
 
+fn refresh_feature_availability(
+    mgr: &PatchManager<GameProcess>,
+    profile: &BuildProfile,
+    snapshot: &mut WorkerSnapshot,
+) {
+    snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
+
+    match sun::verify_profile(mgr.backend(), profile) {
+        Ok(()) => {
+            let s = &mut snapshot.features[FeatureKind::UnlimitedSun.index()];
+            s.available = true;
+            s.reason = None;
+        }
+        Err(e) => {
+            let s = &mut snapshot.features[FeatureKind::UnlimitedSun.index()];
+            s.available = false;
+            s.enabled = false;
+            s.reason = Some(e.to_string());
+        }
+    }
+
+    match recharge::verify_profile(mgr.backend(), profile) {
+        Ok(()) => {
+            let s = &mut snapshot.features[FeatureKind::UnlimitedRecharge.index()];
+            s.available = true;
+            s.reason = None;
+        }
+        Err(e) => {
+            let s = &mut snapshot.features[FeatureKind::UnlimitedRecharge.index()];
+            s.available = false;
+            s.enabled = false;
+            s.reason = Some(e.to_string());
+        }
+    }
+}
+
 fn run_worker(
     profile_dir: PathBuf,
     settings_path: PathBuf,
@@ -311,6 +348,8 @@ fn run_worker(
     let mut active_profile: Option<BuildProfile> = None;
     let mut attach_error_gate = ErrorLogGate::new();
     let mut profile_error_gate = ErrorLogGate::new();
+    let mut sun_tick_error_gate = ErrorLogGate::new();
+    let mut recharge_tick_error_gate = ErrorLogGate::new();
     let mut profile_retry = ProfileRetryState::new(PROFILE_RETRY_INTERVAL);
     let mut snapshot = WorkerSnapshot::initial(settings.selected_plant_id);
     let _ = snap_tx.send(snapshot.clone());
@@ -326,9 +365,45 @@ fn run_worker(
                 break;
             }
             Ok(UiCommand::SetFeature(kind, requested)) => {
-                log::info!("Feature toggle ignored in Task 1 skeleton: {:?} -> {}", kind, requested);
-                snapshot.features[kind.index()] = FeatureStatus::disabled_skeleton(kind);
-                let _ = snap_tx.send(snapshot.clone());
+                let mut changed_toggle = false;
+                if let (Some(mgr), Some(profile)) = (manager.as_mut(), active_profile.as_ref()) {
+                    let res = match kind {
+                        FeatureKind::UnlimitedSun => sun::set_enabled(mgr, profile, requested),
+                        FeatureKind::UnlimitedRecharge => {
+                            recharge::set_enabled(mgr, profile, requested)
+                        }
+                        _ => {
+                            log::info!("Feature toggle not yet enabled: {:?} -> {}", kind, requested);
+                            Ok(())
+                        }
+                    };
+                    let slot = &mut snapshot.features[kind.index()];
+                    match res {
+                        Ok(()) => {
+                            if slot.available {
+                                slot.enabled = requested;
+                                slot.reason = None;
+                                if kind == FeatureKind::UnlimitedSun {
+                                    sun_tick_error_gate.clear();
+                                } else if kind == FeatureKind::UnlimitedRecharge {
+                                    recharge_tick_error_gate.clear();
+                                }
+                                log::info!("Feature {:?} set to {}", kind, requested);
+                                changed_toggle = true;
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("Feature {:?} failed: {}", kind, e);
+                            slot.enabled = false;
+                            slot.available = false;
+                            slot.reason = Some(e.to_string());
+                            changed_toggle = true;
+                        }
+                    }
+                }
+                if changed_toggle {
+                    let _ = snap_tx.send(snapshot.clone());
+                }
             }
             Ok(UiCommand::SetPlant(id)) => {
                 let clamped = id.min(MAX_PLANT_ID);
@@ -349,6 +424,8 @@ fn run_worker(
                 manager = None;
                 active_profile = None;
                 profile_error_gate.clear();
+                sun_tick_error_gate.clear();
+                recharge_tick_error_gate.clear();
                 profile_retry.reset();
                 snapshot.connection = ConnectionState::NotRunning;
                 snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
@@ -358,7 +435,7 @@ fn run_worker(
                 changed = true;
             } else if active_profile.is_none() && profile_retry.should_attempt(now) {
                 let info = mgr.backend().info().clone();
-                changed |= apply_profile_lookup(
+                let updated = apply_profile_lookup(
                     &profile_dir,
                     &info,
                     &mut snapshot,
@@ -367,6 +444,12 @@ fn run_worker(
                     &mut profile_retry,
                     now,
                 );
+                if updated {
+                    if let Some(prof) = active_profile.as_ref() {
+                        refresh_feature_availability(mgr, prof, &mut snapshot);
+                    }
+                    changed = true;
+                }
             }
         }
 
@@ -385,7 +468,11 @@ fn run_worker(
                         &mut profile_retry,
                         now,
                     );
-                    manager = Some(PatchManager::new(proc));
+                    let mgr = PatchManager::new(proc);
+                    if let Some(prof) = active_profile.as_ref() {
+                        refresh_feature_availability(&mgr, prof, &mut snapshot);
+                    }
+                    manager = Some(mgr);
                 }
                 Err(AttachError::NotRunning) => {
                     if snapshot.connection != ConnectionState::NotRunning {
@@ -416,7 +503,31 @@ fn run_worker(
             }
         }
 
-        let _ = &active_profile;
+        if let (Some(mgr), Some(profile)) = (manager.as_mut(), active_profile.as_ref()) {
+            if snapshot.features[FeatureKind::UnlimitedSun.index()].enabled {
+                match sun::tick(mgr, profile) {
+                    Ok(()) => sun_tick_error_gate.clear(),
+                    Err(e) => {
+                        let msg = e.to_string();
+                        if sun_tick_error_gate.should_log(&msg) {
+                            log::warn!("Sun tick error: {}", msg);
+                        }
+                    }
+                }
+            }
+            if snapshot.features[FeatureKind::UnlimitedRecharge.index()].enabled {
+                match recharge::tick(mgr, profile) {
+                    Ok(()) => recharge_tick_error_gate.clear(),
+                    Err(e) => {
+                        let msg = e.to_string();
+                        if recharge_tick_error_gate.should_log(&msg) {
+                            log::warn!("Recharge tick error: {}", msg);
+                        }
+                    }
+                }
+            }
+        }
+
         if changed {
             let _ = snap_tx.send(snapshot.clone());
         }
