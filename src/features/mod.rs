@@ -1,3 +1,4 @@
+pub mod plant_slider;
 pub mod recharge;
 pub mod sun;
 
@@ -24,8 +25,8 @@ pub enum FeatureError {
     NoActiveBoard,
     #[error("Plant ID {0} is out of range (valid IDs: 0 to 52)")]
     InvalidPlantId(u8),
-    #[error("Imitated plant ID {0} is invalid (must be 0 to 47)")]
-    InvalidImitatedPlantId(u8),
+    #[error("Imitater (ID 48) is experimental and disabled until runtime planting test passes")]
+    ImitaterDisabled,
     #[error(transparent)]
     Patch(#[from] PatchError),
     #[error(transparent)]

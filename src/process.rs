@@ -119,6 +119,10 @@ impl GameProcess {
         false
     }
 
+    pub fn is_foreground(&self) -> bool {
+        false
+    }
+
     pub fn allocate_code_cave(&mut self, _size: usize) -> Result<u32, ProcessError> {
         Err(ProcessError::Os("Not supported on this platform".to_string()))
     }
@@ -142,6 +146,47 @@ impl MemoryBackend for GameProcess {
 #[cfg(not(windows))]
 pub fn attach() -> Result<GameProcess, AttachError> {
     Err(AttachError::UnsupportedPlatform)
+}
+
+#[derive(Default)]
+pub struct HotkeyPoller {
+    #[cfg(windows)]
+    prev_page_up: bool,
+    #[cfg(windows)]
+    prev_page_down: bool,
+}
+
+impl HotkeyPoller {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[cfg(not(windows))]
+    pub fn poll_step(&mut self, _game_focused: bool) -> i8 {
+        0
+    }
+
+    #[cfg(windows)]
+    pub fn poll_step(&mut self, game_focused: bool) -> i8 {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_NEXT, VK_PRIOR};
+        if !game_focused {
+            self.prev_page_up = false;
+            self.prev_page_down = false;
+            return 0;
+        }
+        let up_down = (unsafe { GetAsyncKeyState(VK_PRIOR.0 as i32) } as u16 & 0x8000) != 0;
+        let dn_down = (unsafe { GetAsyncKeyState(VK_NEXT.0 as i32) } as u16 & 0x8000) != 0;
+        let mut delta = 0i8;
+        if up_down && !self.prev_page_up {
+            delta += 1;
+        }
+        if dn_down && !self.prev_page_down {
+            delta -= 1;
+        }
+        self.prev_page_up = up_down;
+        self.prev_page_down = dn_down;
+        delta
+    }
 }
 
 #[cfg(windows)]
@@ -196,6 +241,21 @@ mod win {
             let mut code = 0u32;
             let ok = unsafe { GetExitCodeProcess(self.handle(), &mut code) }.is_ok();
             ok && code == STILL_ACTIVE.0 as u32
+        }
+
+        pub fn is_foreground(&self) -> bool {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetForegroundWindow, GetWindowThreadProcessId,
+            };
+            let hwnd = unsafe { GetForegroundWindow() };
+            if hwnd.0.is_null() {
+                return false;
+            }
+            let mut fg_pid = 0u32;
+            unsafe {
+                let _ = GetWindowThreadProcessId(hwnd, Some(&mut fg_pid));
+            }
+            fg_pid == self.info.pid
         }
 
         pub fn allocate_code_cave(&mut self, size: usize) -> Result<u32, ProcessError> {

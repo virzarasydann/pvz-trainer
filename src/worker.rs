@@ -3,10 +3,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::features::{recharge, sun};
+use crate::features::{plant_slider, recharge, sun, FeatureError};
 use crate::patch::PatchManager;
 use crate::plants::MAX_PLANT_ID;
-use crate::process::{attach, AttachError, GameProcess, ProcessInfo};
+use crate::process::{attach, AttachError, GameProcess, HotkeyPoller, ProcessInfo};
 use crate::profile::{load_profile_for_hash, BuildProfile, Settings};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(100);
@@ -169,7 +169,7 @@ impl WorkerSnapshot {
             slider: SliderStatus {
                 plant_id: selected_plant_id.min(MAX_PLANT_ID),
                 available: false,
-                reason: Some("Disabled in Task 1 skeleton (lands in Task 3).".to_string()),
+                reason: Some("Waiting for game process and matching profile.".to_string()),
             },
         }
     }
@@ -278,9 +278,8 @@ fn apply_profile_lookup(
                 snapshot.slider.reason = Some(msg);
             } else {
                 snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
-                snapshot.slider.available = false;
-                snapshot.slider.reason =
-                    Some("Disabled in Task 1 skeleton (lands in Task 3).".to_string());
+                snapshot.slider.available = true;
+                snapshot.slider.reason = None;
             }
             *active_profile = profile;
             changed
@@ -301,12 +300,54 @@ fn apply_profile_lookup(
     }
 }
 
+fn apply_slider_plant(
+    manager: &mut Option<PatchManager<GameProcess>>,
+    profile: Option<&BuildProfile>,
+    settings: &mut Settings,
+    snapshot: &mut WorkerSnapshot,
+    slider_error_gate: &mut ErrorLogGate,
+    requested_id: u8,
+) {
+    let clamped = requested_id.min(MAX_PLANT_ID);
+    settings.selected_plant_id = clamped;
+    snapshot.slider.plant_id = clamped;
+    if let (Some(mgr), Some(prof)) = (manager.as_mut(), profile) {
+        match plant_slider::set_plant(mgr, prof, clamped) {
+            Ok(()) => {
+                slider_error_gate.clear();
+                snapshot.slider.reason = None;
+                log::info!("Plant slider applied ID {}", clamped);
+            }
+            Err(FeatureError::ImitaterDisabled) => {
+                slider_error_gate.clear();
+                snapshot.slider.reason = Some(
+                    "Experimental: ID 48 disabled (no memory written) until runtime planting test passes."
+                        .to_string(),
+                );
+            }
+            Err(FeatureError::NoActiveBoard) => {
+                slider_error_gate.clear();
+                snapshot.slider.reason = Some("Enter a level to apply held seed.".to_string());
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                if slider_error_gate.should_log(&msg) {
+                    log::warn!("Plant slider error for ID {}: {}", clamped, msg);
+                }
+                snapshot.slider.reason = Some(msg);
+            }
+        }
+    }
+}
+
 fn refresh_feature_availability(
     mgr: &PatchManager<GameProcess>,
     profile: &BuildProfile,
     snapshot: &mut WorkerSnapshot,
 ) {
     snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
+    snapshot.slider.available = true;
+    snapshot.slider.reason = None;
 
     match sun::verify_profile(mgr.backend(), profile) {
         Ok(()) => {
@@ -350,6 +391,8 @@ fn run_worker(
     let mut profile_error_gate = ErrorLogGate::new();
     let mut sun_tick_error_gate = ErrorLogGate::new();
     let mut recharge_tick_error_gate = ErrorLogGate::new();
+    let mut slider_error_gate = ErrorLogGate::new();
+    let mut hotkeys = HotkeyPoller::new();
     let mut profile_retry = ProfileRetryState::new(PROFILE_RETRY_INTERVAL);
     let mut snapshot = WorkerSnapshot::initial(settings.selected_plant_id);
     let _ = snap_tx.send(snapshot.clone());
@@ -406,9 +449,14 @@ fn run_worker(
                 }
             }
             Ok(UiCommand::SetPlant(id)) => {
-                let clamped = id.min(MAX_PLANT_ID);
-                settings.selected_plant_id = clamped;
-                snapshot.slider.plant_id = clamped;
+                apply_slider_plant(
+                    &mut manager,
+                    active_profile.as_ref(),
+                    &mut settings,
+                    &mut snapshot,
+                    &mut slider_error_gate,
+                    id,
+                );
                 let _ = snap_tx.send(snapshot.clone());
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -426,12 +474,13 @@ fn run_worker(
                 profile_error_gate.clear();
                 sun_tick_error_gate.clear();
                 recharge_tick_error_gate.clear();
+                slider_error_gate.clear();
                 profile_retry.reset();
                 snapshot.connection = ConnectionState::NotRunning;
                 snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
                 snapshot.slider.available = false;
                 snapshot.slider.reason =
-                    Some("Disabled in Task 1 skeleton (lands in Task 3).".to_string());
+                    Some("Waiting for game process and matching profile.".to_string());
                 changed = true;
             } else if active_profile.is_none() && profile_retry.should_attempt(now) {
                 let info = mgr.backend().info().clone();
@@ -524,6 +573,22 @@ fn run_worker(
                             log::warn!("Recharge tick error: {}", msg);
                         }
                     }
+                }
+            }
+            let step = hotkeys.poll_step(mgr.backend().is_foreground());
+            if step != 0 {
+                let next = (settings.selected_plant_id as i16 + step as i16)
+                    .clamp(0, MAX_PLANT_ID as i16) as u8;
+                if next != settings.selected_plant_id {
+                    apply_slider_plant(
+                        &mut manager,
+                        active_profile.as_ref(),
+                        &mut settings,
+                        &mut snapshot,
+                        &mut slider_error_gate,
+                        next,
+                    );
+                    changed = true;
                 }
             }
         }

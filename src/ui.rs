@@ -338,12 +338,16 @@ impl TrainerApp {
                         ui.label(RichText::new(warn).size(11.0).color(TEXT_WARNING));
                     }
                 }
+                if available && !reason.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(reason).size(10.5).color(TEXT_SECONDARY));
+                }
             });
 
         ui.add_space(4.0);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.label(
-                RichText::new("IDs 0 to 52 only (53+ crashes game).")
+                RichText::new("IDs 0 to 52 only. PageUp/PageDown step plant.")
                     .size(10.5)
                     .color(TEXT_SECONDARY),
             );
@@ -361,6 +365,24 @@ impl eframe::App for TrainerApp {
         if let Some(worker) = &self.worker {
             if let Some(snap) = worker.poll_snapshot() {
                 self.snapshot = snap;
+            }
+            if self.snapshot.slider.available {
+                let mut delta: i8 = 0;
+                ctx.input(|i| {
+                    if i.key_pressed(egui::Key::PageUp) {
+                        delta += 1;
+                    }
+                    if i.key_pressed(egui::Key::PageDown) {
+                        delta -= 1;
+                    }
+                });
+                if delta != 0 {
+                    let cur = self.snapshot.slider.plant_id.min(MAX_PLANT_ID);
+                    let next = (cur as i16 + delta as i16).clamp(0, MAX_PLANT_ID as i16) as u8;
+                    if next != cur {
+                        worker.send(UiCommand::SetPlant(next));
+                    }
+                }
             }
         }
 
