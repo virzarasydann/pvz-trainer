@@ -1,0 +1,109 @@
+# Per-build profile, Plants vs. Zombies trainer Task 0.
+# Status values: proven_runtime, proven_static, candidate, unknown.
+
+[build]
+exe_name = "PlantsVsZombies.exe"
+exe_path = 'D:\file FROM C\Plant vs Zombie.PC.update\Plant vs Zombie\PlantsVsZombies.exe'
+exe_size = 3518336
+exe_sha256 = "5f650f52d12751e08b63e590edb0d9b9f09d087cea900baa0eb39e4af8eda251"
+image_base = 0x400000
+image_size = 0x415000
+aslr = false
+kind = "goty_era_pc_unofficial"
+
+[save_backup]
+live_userdata = 'C:\ProgramData\PopCap Games\PlantsVsZombies\userdata'
+backup = 'D:\file FROM C\Plant vs Zombie.PC.update\Plant vs Zombie\userdata-programdata-backup-20261219'
+
+[plant_table]
+status = "proven_static"
+base = 0x71E9F0
+entry_size = 0x24
+count = 53
+cost_offset = 0x10
+recharge_offset = 0x14
+fire_rate_offset = 0x1C
+name_ptr_offset = 0x20
+
+[sun]
+status = "proven_runtime"
+functions_status = "proven_static"
+board_offset = 0x5578
+add_sun_fn = 0x41E6E0
+add_sun_bytes = "01 88 78 55 00 00"
+spend_sun_fn = 0x41E830
+spend_store_addr = 0x41E846
+spend_store_bytes = "89 B7 78 55 00 00"
+can_afford_fn = 0x41E880
+sun_cap = 9990
+
+[board_chain]
+status = "proven_runtime"
+lawnapp_global = 0x7296FC
+lawnapp_global_derivation = "static: 90 references in game code loading this .data address as an object pointer (e.g. 0x40237C, 0x406483); runtime scan then proved board at +0x868"
+board_offset = 0x868
+sun_chain = "[[0x7296FC]+0x868]+0x5578"
+validation = "sun 5 -> write 1235 -> in-game counter showed 1235"
+
+
+
+
+
+
+
+
+
+
+
+[seed_bank]
+status = "proven_static"
+board_offset = 0x15C
+packets_offset = 0x28
+packet_size = 0x50
+packet_type_offset = 0x34
+packet_imitater_type_offset = 0x38
+packet_recharge_counter_offset = 0x24
+packet_recharge_total_offset = 0x28
+packet_active_offset = 0x48
+packet_refreshing_offset = 0x49
+set_type_fn = 0x494760
+start_recharge_fn = 0x493AF0
+packet_update_fn = 0x491E10
+recharge_increment_addr = 0x491E4C
+recharge_increment_bytes = "ff 47 24"
+
+[cursor]
+status = "proven_static"
+board_offset = 0x150
+packet_index_offset = 0x24
+type_offset = 0x28
+imitater_type_offset = 0x2C
+mode_offset = 0x30
+mode_plant = 1
+
+[add_plant]
+status = "proven_static"
+planting_wrapper_fn = 0x40FA10
+add_plant_fn = 0x40F710
+plant_initialize_fn = 0x461480
+plant_pool_board_offset = 0xC4
+
+[placement]
+status = "proven_static"
+can_plant_at_fn = 0x410990
+is_upgrade_of_fn = 0x466E80
+is_upgrade_fn = 0x46B980
+is_upgrade_original_bytes = "83 f8 28"
+is_upgrade_patch_bytes = "32 c0 c3"
+get_plants_on_lawn_fn = 0x40FCA0
+
+[zombie]
+status = "proven_static"
+pool_board_offset = 0xA8
+zombie_size = 0x168
+health_offset = 0xC8
+shield1_health_offset = 0xD0
+shield2_health_offset = 0xDC
+extra_health_offset = 0xE4
+take_damage_fn = 0x542180
+take_damage_entry_bytes = "53 55 8b 6c 24 0c 56 57"

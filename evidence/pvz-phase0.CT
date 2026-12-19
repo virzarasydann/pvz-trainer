@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="34">
+  <CheatEntries/>
+  <UserdefinedSymbols/>
+  <LuaScript>local out = io.open([[D:\file FROM C\Plant vs Zombie.PC.update\Plant vs Zombie\ce-dump.txt]], 'w')
+local function log(s) out:write(s .. '\n') out:flush() end
+local ok, err = pcall(function()
+  local pid = openProcess('PlantsVsZombies.exe')
+  log('openProcess pid=' .. tostring(pid))
+  log('process=' .. tostring(getOpenedProcessID()))
+  local lawn = readInteger(0x7296FC)
+  log(string.format('lawnapp_global_7296FC=%08X', lawn or 0))
+  if lawn and lawn ~= 0 then
+    for off = 0, 0x1000, 4 do
+      local ptr = readInteger(lawn + off)
+      if ptr and ptr &gt; 0x10000 and ptr &lt; 0x7FFFFFFF then
+        local sun = readInteger(ptr + 0x5578)
+        if sun and sun &gt;= 0 and sun &lt;= 9990 then
+          log(string.format('candidate lawn+0x%X ptr=%08X sun_at_5578=%d', off, ptr, sun))
+        end
+      end
+    end
+  end
+  log('plant_table_71E9F0_type0=' .. tostring(readInteger(0x71E9F0)))
+  log('plant_table_peashooter_cost=' .. tostring(readInteger(0x71E9F0 + 0x10)))
+  log('done')
+end)
+if not ok then log('error: ' .. tostring(err)) end
+out:close()
+</LuaScript>
+</CheatTable>

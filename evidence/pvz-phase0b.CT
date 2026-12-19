@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="34">
+  <CheatEntries/>
+  <UserdefinedSymbols/>
+  <LuaScript>local out = io.open([[D:\file FROM C\Plant vs Zombie.PC.update\Plant vs Zombie\ce-dump2.txt]], 'w')
+local function log(s) out:write(s .. '\n') out:flush() end
+local ok, err = pcall(function()
+  openProcess('PlantsVsZombies.exe')
+  local lawn = readInteger(0x7296FC)
+  local board = readInteger(lawn + 0x868)
+  log(string.format('lawn=%08X board_candidate_lawn+868=%08X', lawn, board))
+  log('sun_before=' .. tostring(readInteger(board + 0x5578)))
+  writeInteger(board + 0x5578, 1235)
+  log('sun_after_write_1235=' .. tostring(readInteger(board + 0x5578)))
+  log('done')
+end)
+if not ok then log('error: ' .. tostring(err)) end
+out:close()
+</LuaScript>
+</CheatTable>

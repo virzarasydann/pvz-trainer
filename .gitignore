@@ -1,0 +1,5 @@
+/target
+/game-copy
+*.log
+settings.toml
+.superpowers/
