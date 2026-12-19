@@ -1,47 +1,56 @@
-# Report — Task 3: Plant Slider and Hotkeys (revision 2, review defects fixed)
+# Report — Task 3: Seed-Bank Plant Slider and Hotkeys (revision 3, redesign)
 
 Date: 2026-12-19. Executor: Antigravity (ThinkPad Linux, `virza-thinkpad-x240`).
-Plan reference: `PLAN.md` Task 3. Profile consumed: `profile-5f650f52.toml`.
-Task 2 baseline: commit `ade15a5` (accepted on Windows PC in `MANUAL-GATE-task2.md`).
-Supersedes revision 1 (`d53b3b4`) after Muse code review.
+Plan reference: `PLAN.md` Task 3 (amended by user clarification 2026-12-19).
+Profile consumed: `profile-5f650f52.toml`.
+Supersedes revision 2 (`d244ced`). Task 4 has **not** started.
 
-## Summary
+## Why Revision 2 Was Redesigned (Crash Root Cause)
 
-Fixed all four minor defects raised in Muse's review of `REPORT-task3.md` revision 1. **Imitater (ID 48) stays experimental and disabled** (zero memory writes), Explode-o-nut (`49`) and Giant Wall-nut (`50`) remain active on the slider, `PageUp`/`PageDown` remain edge-triggered only when PvZ is foreground (or trainer focused), and Task 4 has **not** started. `DESIGN.md` remains the Task 7 polish spec and `src/ui.rs` was not modified in revision 2.
+- **Observed on Windows (rev 2):** Dereferencing `*[board + 0x150]` worked (Plantern `25` appeared on cursor and planted) and Imitater `48` was properly rejected. However, when the user started a level without Kernel-pult, slid to `34: Kernel-pult`, and planted directly from the cursor, the game crashed with **Fatal Error**.
+- **Probable cause (no stack trace captured yet):** Writing `cursor` (`+0x2C`, `+0x28`, `+0x30`) without updating `cursor + 0x24` (`packet_index`) or matching a packet in the seed bank left `packet_index` stale/inconsistent when the game ran planting completion and seed-bank cooldown bookkeeping.
+- **User-clarified design:** The slider must change the **plant type of the selected seed packet in the seed bank** (IDs `0..=52`), NOT write held-seed fields on the cursor. The player picks a packet, slides the slider to transform that packet, then clicks the packet and plants normally through the game's own code path.
 
-## Review Defects Fixed (with evidence)
+## New Design (`src/features/plant_slider.rs`, `src/worker.rs`)
 
-1. **Misleading `"Enter a level to apply held seed."` message (`src/worker.rs`)**
-   - Problem: Moving the slider on the menu did not queue an apply on level entry, so the message implied behavior that did not happen.
-   - Decision & Fix: Changed the message to `"No active level. Move slider or press PageUp/PageDown inside a level."` instead of auto-applying on level creation (avoids writing `cursor.mode = 1` prematurely during the Choose Your Seeds screen before the player finishes picking seeds).
-   - Evidence: Code inspection of `apply_slider_plant` in `src/worker.rs`.
+### 1. Target slot resolution
+`set_packet_plant` targets the first **populated** (`type` in `0..=52`) slot (`0..10`) from:
+1. `cursor.packet_index` (`*[board + 0x150] + 0x24`), if `cursor != 0` and in `0..10`.
+2. `last_clicked_slot` tracked by the 10 Hz worker whenever `cursor.mode == 1` and `cursor.packet_index` is in `0..10` (cleared on game exit or `board == 0`).
+3. `settings.target_seed_slot` (default `0`, first packet in the seed bank).
+If none is populated, returns `FeatureError::NoActiveSeedSlot` with zero memory writes.
 
-2. **`refresh_feature_availability` cleared `slider.reason` on attach (`src/worker.rs`)**
-   - Problem: If `48: Imitater` was saved as `selected_plant_id` across restarts, `refresh_feature_availability` (and the matched branch in `apply_profile_lookup`) overwrote `slider.reason` with `None`, hiding the disabled reason until the slider moved.
-   - Fix: Added `pub fn initial_slider_reason(plant_id: u8) -> Option<String>` sharing `IMITATER_DISABLED_REASON` and called it in both `apply_profile_lookup` and `refresh_feature_availability`.
-   - Evidence: `tests/plant_slider.rs::initial_slider_reason_preserves_imitater_disabled_notice` (PASS).
+### 2. Direct packet write vs `SetType` (`0x494760`)
+- **Decision:** Write directly to `seed_bank` packet memory (`*[board + 0x15C] + 0x28 + slot * 0x50`) in safe order:
+  1. `+0x38` (`imitater_type`, `i32`) = `-1`
+  2. `+0x34` (`type`, `i32`) = `plant_id as i32`
+- **Why not call `SetType` (`0x494760`) yet:** `profile-5f650f52.toml` records only the address `0x494760`, with no disassembly, prologue bytes, or verified calling convention. Invoking it blindly via remote thread/code cave would violate the fail-closed rule and risk crashing.
+- **Cursor untouched:** Never writes `cursor + 0x24/+0x28/+0x2C/+0x30`, so normal packet-click and planting paths always keep cursor and seed-bank state consistent.
+- **Imitater / bounds:** Rejects `plant_id >= 53` (`InvalidPlantId`) and `plant_id == 48` (`ImitaterDisabled`) **before any memory read or write**. Explode-o-nut (`49`), Giant Wall-nut (`50`), Sprout (`51`), and Backwards Repeater (`52`) remain active on the slider.
+- **Cooldown untouched:** Does not reset `+0x24/+0x28/+0x48/+0x49` (Task 2's Unlimited recharge handles that when checked).
+- **UI feedback (no `src/ui.rs` changes, keeps `DESIGN.md` clean for Task 7):** Existing slider reason line shows `"Slot N set to ID: Name. Click packet to plant."` on success, `IMITATER_DISABLED_REASON` on ID 48 (including at attach via `initial_slider_reason`), and honest notices for `NoActiveBoard` / `NoActiveSeedSlot`.
+- **Fallback if Windows runtime test shows stale icon/state:** Dump disassembly of `SetType` (`0x494760`) and `SeedPacket` render/click callers so we can switch to a verified hook/call in a follow-up patch.
 
-3. **Stale warning text for ID 48 in `src/plants.rs`**
-   - Problem: Still told readers it must write `+0x2C`, contradicting the current disabled design.
-   - Fix: Updated to `"Experimental: disabled (no memory written) because writing type ID 48 alone crashes when planted. Stays disabled until runtime planting test passes."`
-   - Evidence: `src/plants.rs` updated; `tests/plants_table.rs` still green (4/4).
+### 3. Hotkey polling fix (`src/process.rs`)
+- **Problem found:** `poll_step` only checked `GetAsyncKeyState(...) & 0x8000` every 100 ms. A short key tap or synthetic keypress (`SendInput`) finishing between two 100 ms polls returned `0` on both polls and was dropped completely.
+- **Fix:**
+  - Always calls `GetAsyncKeyState(VK_PRIOR)` and `GetAsyncKeyState(VK_NEXT)` (even while unfocused) so latched `0x0001` bits from other apps are drained before PvZ regains focus.
+  - Extracted pure `HotkeyPoller::step_from_raw_states(game_focused, up_state, dn_state)`: triggers on rising down edge (`0x8000 && !prev`) **or** short tap completed between polls (`!down && 0x0001`). Held keys step once only.
+- **Caveat (not assumed):** `0x0001` can be cleared if another process polls `GetAsyncKeyState`, and Windows UIPI blocks synthetic input across differing integrity levels. Re-test on Windows with both physical and synthetic keys.
 
-4. **Safer cursor write order (`src/features/plant_slider.rs`)**
-   - Problem: Wrote `type (+0x28)` before `imitater_type (+0x2C)`, leaving a brief window with the new type paired with a stale imitater field.
-   - Fix: Now writes `imitater_type (+0x2C) = -1` first, then `type (+0x28) = plant_id`, and `mode (+0x30) = 1` last.
-   - Evidence: `tests/plant_slider.rs::writes_normal_plant_to_held_cursor_object` asserts exact `write_log` order `[(cursor + 0x2C, -1), (cursor + 0x28, 43), (cursor + 0x30, 1)]` (PASS).
-
-## Files Changed in Revision 2
-- `src/features/plant_slider.rs` (write order: `+0x2C`, `+0x28`, `+0x30`)
-- `src/plants.rs` (updated ID 48 warning text)
-- `src/worker.rs` (`initial_slider_reason`, shared `IMITATER_DISABLED_REASON`, honest `NoActiveBoard` notice)
-- `tests/plant_slider.rs` (write-order assertion + `initial_slider_reason` test)
+## Files Changed in Revision 3
+- `src/features/mod.rs` (added `FeatureError::NoActiveSeedSlot`)
+- `src/features/plant_slider.rs` (redesigned from cursor write to seed-bank packet write + slot resolution)
+- `src/process.rs` (`HotkeyPoller::step_from_raw_states` catching `0x0001` + draining while unfocused)
+- `src/worker.rs` (tracks `last_clicked_slot`, calls `set_packet_plant`, updated status notice)
+- `tests/plant_slider.rs` (7 tests covering bounds, Imitater 48 disabled, write order, cursor untouched, 49/50, slot resolution, empty slot rejection, `initial_slider_reason`, `HotkeyPoller` synthetic tap + unfocused drain)
+- `NETHER-CONTEXT.md` (updated status and locked decision)
 - `REPORT-task3.md` (this file)
 
 ## Verification Evidence (ThinkPad Linux)
-- **TDD RED:** `cargo test --test plant_slider` failed before production edits (`E0432`: `initial_slider_reason` not found).
-- **TDD GREEN + full suite:** `cargo test` passed **26 passed, 0 failed, 0 warnings**:
-  - `tests/plant_slider.rs`: 6 passed
+- **TDD RED:** `cargo test --test plant_slider` failed before production edits (`E0425` missing `set_packet_plant`, `E0599` missing `NoActiveSeedSlot` and `step_from_raw_states`).
+- **TDD GREEN + full suite:** `cargo test` passed **27 passed, 0 failed, 0 warnings**:
+  - `tests/plant_slider.rs`: 7 passed
   - `tests/features_sun_recharge.rs`: 4 passed
   - `tests/patch_manager.rs`: 5 passed
   - `tests/plants_table.rs`: 4 passed
@@ -52,15 +61,16 @@ Fixed all four minor defects raised in Muse's review of `REPORT-task3.md` revisi
 - **R-02 check:** `grep -rn "—" src/` returned 0 matches.
 
 ## Crashes
-None observed in host tests or Windows cross-build. No Windows game run executed yet on revision 2.
+- Revision 2 crashed on Windows with Fatal Error when planting `34: Kernel-pult` from cursor (see root cause above).
+- Revision 3: none observed in host tests or Windows cross-build; Windows game re-test pending.
 
 ## Not Yet Verified (Windows acceptance required by Muse before Task 4)
-- **Cursor pointer dereference `*[board + 0x150]`:** Still an inference from static offsets (`0x15C - 0x150 = 0x0C < 0x30`) until Windows acceptance proves the held seed renders on the cursor and plants correctly.
-- Slide across `0..=52` with no crash (trainer or game).
-- Held seed visibly updates on cursor; plant from slider after previously selecting a seed packet (verify whether untouched `cursor + 0x24` `packet_index` affects cooldown/sun).
-- Plant `49: Explode-o-nut`, `50: Giant Wall-nut`, `51: Sprout`, and `52: Backwards Repeater`; record actual in-game behavior for Task 7 tooltips.
-- Verify `48: Imitater` refuses to write memory and keeps its disabled reason visible when already selected at attach.
-- Test `PageUp`/`PageDown` while PvZ has focus (and verify other apps ignore it).
+- Start level without Kernel-pult, select a packet, slide to `34: Kernel-pult`, confirm packet visibly updates (check sprite, cost, clickability), click packet and plant normally: **no crash**, planted plant is Kernel-pult.
+- Repeat after clicking a non-first slot (e.g. slot 3) to prove `cursor.packet_index` / `last_clicked_slot` targets the clicked slot (not always slot 1).
+- Slide through `0..=52` without crash; test `49: Explode-o-nut`, `50: Giant Wall-nut`, `51: Sprout`, `52: Backwards Repeater` and note actual behavior for Task 7 tooltips.
+- Verify `48: Imitater` refuses to write memory and keeps its disabled notice visible (including at attach).
+- Re-test `PageUp`/`PageDown` while PvZ has focus with both real and synthetic keys (and verify unfocused apps drain without firing on refocus).
+- Confirm whether direct packet writes leave any stale packet icon/cost/recharge state (if so, dump `SetType 0x494760` disassembly).
 - **Carried open items:**
   - Task 1 Step 5 (non-blocker): elevation error message untested (needs UAC approval).
   - Task 2: unaffordable-packet dimming under recharge-only untested (`MANUAL-GATE-task2.md`).

@@ -23,6 +23,8 @@ pub enum FeatureError {
     },
     #[error("No active level board right now")]
     NoActiveBoard,
+    #[error("No occupied seed packet found in seed bank")]
+    NoActiveSeedSlot,
     #[error("Plant ID {0} is out of range (valid IDs: 0 to 52)")]
     InvalidPlantId(u8),
     #[error("Imitater (ID 48) is experimental and disabled until runtime planting test passes")]

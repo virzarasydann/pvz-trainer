@@ -3,9 +3,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::features::{plant_slider, recharge, sun, FeatureError};
+use crate::features::{plant_slider, read_board, recharge, sun, FeatureError};
 use crate::patch::PatchManager;
-use crate::plants::MAX_PLANT_ID;
+use crate::plants::{get_plant, MAX_PLANT_ID};
 use crate::process::{attach, AttachError, GameProcess, HotkeyPoller, ProcessInfo};
 use crate::profile::{load_profile_for_hash, BuildProfile, Settings};
 
@@ -314,6 +314,7 @@ fn apply_slider_plant(
     manager: &mut Option<PatchManager<GameProcess>>,
     profile: Option<&BuildProfile>,
     settings: &mut Settings,
+    last_clicked_slot: &mut Option<u8>,
     snapshot: &mut WorkerSnapshot,
     slider_error_gate: &mut ErrorLogGate,
     requested_id: u8,
@@ -322,11 +323,24 @@ fn apply_slider_plant(
     settings.selected_plant_id = clamped;
     snapshot.slider.plant_id = clamped;
     if let (Some(mgr), Some(prof)) = (manager.as_mut(), profile) {
-        match plant_slider::set_plant(mgr, prof, clamped) {
-            Ok(()) => {
+        match plant_slider::set_packet_plant(
+            mgr,
+            prof,
+            clamped,
+            *last_clicked_slot,
+            settings.target_seed_slot,
+        ) {
+            Ok(slot) => {
+                *last_clicked_slot = Some(slot);
                 slider_error_gate.clear();
-                snapshot.slider.reason = None;
-                log::info!("Plant slider applied ID {}", clamped);
+                let name = get_plant(clamped).map(|p| p.name).unwrap_or("Unknown");
+                snapshot.slider.reason = Some(format!(
+                    "Slot {} set to {}: {}. Click packet to plant.",
+                    slot + 1,
+                    clamped,
+                    name
+                ));
+                log::info!("Seed packet slot {} set to ID {}", slot + 1, clamped);
             }
             Err(FeatureError::ImitaterDisabled) => {
                 slider_error_gate.clear();
@@ -337,6 +351,12 @@ fn apply_slider_plant(
                 snapshot.slider.reason = Some(
                     "No active level. Move slider or press PageUp/PageDown inside a level."
                         .to_string(),
+                );
+            }
+            Err(FeatureError::NoActiveSeedSlot) => {
+                slider_error_gate.clear();
+                snapshot.slider.reason = Some(
+                    "No occupied seed packet found. Pick a packet first.".to_string(),
                 );
             }
             Err(e) => {
@@ -402,6 +422,7 @@ fn run_worker(
     let mut sun_tick_error_gate = ErrorLogGate::new();
     let mut recharge_tick_error_gate = ErrorLogGate::new();
     let mut slider_error_gate = ErrorLogGate::new();
+    let mut last_clicked_slot: Option<u8> = None;
     let mut hotkeys = HotkeyPoller::new();
     let mut profile_retry = ProfileRetryState::new(PROFILE_RETRY_INTERVAL);
     let mut snapshot = WorkerSnapshot::initial(settings.selected_plant_id);
@@ -463,6 +484,7 @@ fn run_worker(
                     &mut manager,
                     active_profile.as_ref(),
                     &mut settings,
+                    &mut last_clicked_slot,
                     &mut snapshot,
                     &mut slider_error_gate,
                     id,
@@ -485,6 +507,7 @@ fn run_worker(
                 sun_tick_error_gate.clear();
                 recharge_tick_error_gate.clear();
                 slider_error_gate.clear();
+                last_clicked_slot = None;
                 profile_retry.reset();
                 snapshot.connection = ConnectionState::NotRunning;
                 snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
@@ -585,6 +608,19 @@ fn run_worker(
                     }
                 }
             }
+            match read_board(mgr.backend(), profile) {
+                Ok(Some(board)) => {
+                    if let Ok(Some(slot)) =
+                        plant_slider::read_selected_cursor_slot(mgr.backend(), profile, board)
+                    {
+                        last_clicked_slot = Some(slot);
+                    }
+                }
+                Ok(None) => {
+                    last_clicked_slot = None;
+                }
+                Err(_) => {}
+            }
             let step = hotkeys.poll_step(mgr.backend().is_foreground());
             if step != 0 {
                 let next = (settings.selected_plant_id as i16 + step as i16)
@@ -594,6 +630,7 @@ fn run_worker(
                         &mut manager,
                         active_profile.as_ref(),
                         &mut settings,
+                        &mut last_clicked_slot,
                         &mut snapshot,
                         &mut slider_error_gate,
                         next,

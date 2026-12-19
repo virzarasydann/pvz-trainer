@@ -28,9 +28,14 @@ Spec visual Task 7: `DESIGN.md` di root proyek.
 - Recharge memakai reset periodik 10 Hz pada packet terisi (`type` `0..=52`):
   `counter=0, total=0, active=1, refreshing=0`; tabel tanaman `+0x14` tidak
   diubah.
-- Imitater ID 48 **tetap eksperimental dan disabled** (tidak menulis memori)
-  sampai uji tanam runtime di Windows lolos. Explode-o-nut 49 dan Giant
-  Wall-nut 50 aktif di slider.
+- Task 3 redesign (2026-12-19): slider mengubah **seed packet terpilih di seed
+  bank** (`board+0x15C`, `+0x28`, stride `0x50`, tulis `+0x38 = -1` lalu
+  `+0x34 = plant_id`), **bukan** held seed di cursor (desain lama memicu Fatal
+  Error saat menanam Kernel-pult tanpa packet cocok). Slot ditentukan dari
+  `cursor.packet_index` -> `last_clicked_slot` -> `settings.target_seed_slot`
+  (default 0). User klik packet lalu tanam normal lewat jalur game.
+- Imitater ID 48 **tetap eksperimental dan disabled** (nol write). ID >= 53
+  ditolak (nol write). Explode-o-nut 49 dan Giant Wall-nut 50 aktif.
 - Branch `wip/tasks-2-5` lokal **tidak** di-merge sekaligus.
 
 ## Status
@@ -43,9 +48,9 @@ Spec visual Task 7: `DESIGN.md` di root proyek.
 - Task 2: Lolos (`MANUAL-GATE-task2.md`, commit `ade15a5`): sun tetap 9990,
   Puff-shroom 5x OK, recharge tanpa sun 9990 -> 9865, restore gate OK.
   - Sisa terbuka: redup packet tak terjangkau saat recharge saja belum diuji.
-- Task 3: Kode selesai di `main` (`REPORT-task3.md`), 25/25 test pass,
-  build `i686-pc-windows-gnu` release bersih. **Menunggu uji runtime Windows**
-  sebelum Task 4 dimulai.
+- Task 3: Redesign seed bank selesai di `main` (`REPORT-task3.md` rev 3),
+  27/27 test pass, build `i686-pc-windows-gnu` release bersih. **Menunggu
+  ulang acceptance Windows** sebelum Task 4.
 
 ## Address terbukti (`profile-5f650f52.toml`)
 | Item | Address/offset | Byte asli | Bukti |
@@ -53,14 +58,14 @@ Spec visual Task 7: `DESIGN.md` di root proyek.
 | Plant table | `0x71E9F0` (stride `0x24`, 53 entri) | - | statis + runtime |
 | Sun | `[[0x7296FC]+0x868]+0x5578`, AddSun `0x41E6E0`, SpendStore `0x41E846` | `01 88 78 55 00 00` / `89 B7 78 55 00 00` | runtime (Task 2 PASS) |
 | Recharge | board+`0x15C`, pkts+`0x28` stride `0x50`, inc `0x491E4C` | `ff 47 24` | runtime (Task 2 PASS) |
-| Cursor/held seed | `*[board+0x150]` (`+0x28` type, `+0x2C` imitater, `+0x30` mode) | - | statis (uji runtime pending) |
+| Cursor | `*[board+0x150]` (`+0x24` packet_index, `+0x28` type, `+0x30` mode) | - | runtime (rev 2 Plantern 25) |
+| Seed packet | `*[board+0x15C]+0x28+slot*0x50` (`+0x34` type, `+0x38` imitater) | - | statis (uji runtime redesign pending) |
 | Add-plant | wrapper `0x40FA10`, raw `0x40F710`, init `0x461480` | - | statis |
 | Validasi penempatan | `CanPlantAt` `0x410990`, `IsUpgrade` `0x46B980`, terrain sites | `83 f8 28` + 4 site | statis (`evidence/canplantat.asm`) |
 | Damage zombie | `TakeDamage` `0x542180`, pool board+`0xA8` stride `0x168` | `53 55 8b 6c 24 0c 56 57` | statis |
 
 ## Langkah berikutnya
-1. Uji runtime Task 3 di Windows (slider `0..=52`, `PageUp`/`PageDown`,
-   verifikasi `48: Imitater` menolak tulis memori, uji Explode-o-nut 49, Giant
-   Wall-nut 50, Sprout 51, Backwards Repeater 52, cek efek `cursor+0x24`).
-2. Setelah Muse menyetujui `REPORT-task3.md` dan bukti runtime Task 3, lanjut
-   Task 4 (full terrain + prerequisite bypass).
+1. Muse mengulang acceptance Task 3 di Windows: pilih packet, slide ke
+   Kernel-pult (`34`), klik & tanam tanpa crash, uji `49`/`50`/`51`/`52`,
+   `48` nol write, dan `PageUp`/`PageDown` (nyata dan sintetis).
+2. Setelah Task 3 lolos, lanjut Task 4 (full terrain + prerequisite bypass).

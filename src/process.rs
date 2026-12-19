@@ -150,15 +150,36 @@ pub fn attach() -> Result<GameProcess, AttachError> {
 
 #[derive(Default)]
 pub struct HotkeyPoller {
-    #[cfg(windows)]
     prev_page_up: bool,
-    #[cfg(windows)]
     prev_page_down: bool,
 }
 
 impl HotkeyPoller {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn step_from_raw_states(&mut self, game_focused: bool, up_state: u16, dn_state: u16) -> i8 {
+        if !game_focused {
+            self.prev_page_up = false;
+            self.prev_page_down = false;
+            return 0;
+        }
+        let up_down = (up_state & 0x8000) != 0;
+        let up_latched = (up_state & 0x0001) != 0;
+        let dn_down = (dn_state & 0x8000) != 0;
+        let dn_latched = (dn_state & 0x0001) != 0;
+
+        let mut delta = 0i8;
+        if (up_down && !self.prev_page_up) || (!up_down && up_latched) {
+            delta += 1;
+        }
+        if (dn_down && !self.prev_page_down) || (!dn_down && dn_latched) {
+            delta -= 1;
+        }
+        self.prev_page_up = up_down;
+        self.prev_page_down = dn_down;
+        delta
     }
 
     #[cfg(not(windows))]
@@ -169,23 +190,10 @@ impl HotkeyPoller {
     #[cfg(windows)]
     pub fn poll_step(&mut self, game_focused: bool) -> i8 {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_NEXT, VK_PRIOR};
-        if !game_focused {
-            self.prev_page_up = false;
-            self.prev_page_down = false;
-            return 0;
-        }
-        let up_down = (unsafe { GetAsyncKeyState(VK_PRIOR.0 as i32) } as u16 & 0x8000) != 0;
-        let dn_down = (unsafe { GetAsyncKeyState(VK_NEXT.0 as i32) } as u16 & 0x8000) != 0;
-        let mut delta = 0i8;
-        if up_down && !self.prev_page_up {
-            delta += 1;
-        }
-        if dn_down && !self.prev_page_down {
-            delta -= 1;
-        }
-        self.prev_page_up = up_down;
-        self.prev_page_down = dn_down;
-        delta
+        // Always call GetAsyncKeyState even while unfocused to drain latched 0x0001 bits.
+        let up_state = unsafe { GetAsyncKeyState(VK_PRIOR.0 as i32) } as u16;
+        let dn_state = unsafe { GetAsyncKeyState(VK_NEXT.0 as i32) } as u16;
+        self.step_from_raw_states(game_focused, up_state, dn_state)
     }
 }
 
