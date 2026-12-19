@@ -126,6 +126,14 @@ Runtime tests per feature are still required before enabling them.
 - Flower Pot scope DECIDED by user 2026-12-19: bypass it fully. All
   plants may be planted in the pool without a Lily Pad and on the roof
   without a Flower Pot.
+- Return codes clarified: 3 is the water-plant-on-land rejection
+  (Lily Pad/Tangle Kelp/Sea-shroom outside the pool, at 0x410E4F);
+  11 is the pool-tile-blocked rejection for ordinary plants without a
+  Lily Pad. Different paths, both real.
+- Provenance: terrain grid at board+0x180 with pool value 3 comes from
+  helper 0x40F6F0 comparing the same cell against 3; roof detection
+  0x41EE90 reads background board+0x5564 (4 or 5 = roof). Full
+  CanPlantAt disassembly dump: evidence/canplantat.asm.
 - Terrain patch sites proven static in CanPlantAt (original bytes
   verified from the exe file): pool check 0x410BDD `75 27` -> `EB 27`
   skips the return-11 pool rejection; roof check 0x410C45 `75 0F` ->
