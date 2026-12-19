@@ -26,7 +26,7 @@ Supersedes revision 3 (`b3ce19d`). Task 4 has **not** started.
    - TDD RED: `ignores_stale_cursor_packet_index_when_not_in_plant_mode` failed with `left: 1, right: 2`.
    - TDD GREEN: with `mode == 0` and stale `packet_index == 1`, resolver skips tier 1 and selects `last_clicked_slot = Some(2)`.
 3. **`DESIGN.md` applied immediately (`src/ui.rs`, `examples/ui_preview.rs`, `tests/ui_design.rs`):**
-   - See full visual checklist and screenshots below (and `REPORT-ui-design.md`).
+   - See full visual details and screenshots in the `DESIGN.md` section below.
 4. **Two Windows test workflows documented below.**
 
 ## Design Summary (Seed-Bank Packet Transform)
@@ -57,6 +57,13 @@ Supersedes revision 3 (`b3ce19d`). Task 4 has **not** started.
 - **TDD GREEN + full suite:** `cargo test` passed **31 passed, 0 failed, 0 warnings** (re-run verified below before commit).
 - **Windows cross-build (mingw):** `cargo build --release --target i686-pc-windows-gnu` succeeded, 0 warnings.
 - **R-02 check:** `grep -rn "—" src/` returned 0 matches.
+- **Windows SSH deploy & startup check (`DESKTOP-PQ65FJS`):**
+  - Deployed via `scp` to `C:\Users\VirzaAbsyar\pvz-trainer\`.
+  - SHA-256 verified matching ThinkPad via `certutil`:
+    - `pvz-trainer.exe` (`14,753,374` bytes): `b771aec906559e96aafe0f6174a9a8c2bd8cfef24afcc89dab92bc070f77b6d0`
+    - `profile-5f650f52.toml` (`3,548` bytes): `e4ff55a1a7273ae685bfe37d7ca8eb0d4399744797dff71926061307348beccb`
+  - Launched in interactive desktop (`Console`, Session 1) via temporary scheduled task (task deleted right after launch).
+  - Running as PID `15100` (`48.3 MB` RAM); `C:\Users\VirzaAbsyar\pvz-trainer\pvz-trainer.log` shows: `INFO pvz_trainer: Starting PvZ Trainer v0.1.0` with no errors or warnings. (`PlantsVsZombies.exe` was not running at check time.)
 
 ## Windows Acceptance Checklist for Muse (rev 3/4 build)
 1. **Kernel-pult without crash:** Start level without Kernel-pult, pick a packet, slide to `34: Kernel-pult`, plant -> no crash, Kernel-pult spawns.
