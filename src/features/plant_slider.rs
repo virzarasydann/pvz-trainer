@@ -29,9 +29,9 @@ pub fn set_plant(
     }
 
     mgr.backend_mut()
-        .write_i32(cursor.wrapping_add(c.type_offset), plant_id as i32)?;
-    mgr.backend_mut()
         .write_i32(cursor.wrapping_add(c.imitater_type_offset), -1)?;
+    mgr.backend_mut()
+        .write_i32(cursor.wrapping_add(c.type_offset), plant_id as i32)?;
     mgr.backend_mut()
         .write_i32(cursor.wrapping_add(c.mode_offset), c.mode_plant as i32)?;
     Ok(())

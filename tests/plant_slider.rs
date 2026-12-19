@@ -8,16 +8,16 @@ use pvz_trainer::profile::BuildProfile;
 
 struct TrackingMemory {
     bytes: BTreeMap<u32, u8>,
-    reads: usize,
     writes: usize,
+    write_log: Vec<(u32, Vec<u8>)>,
 }
 
 impl TrackingMemory {
     fn new() -> Self {
         Self {
             bytes: BTreeMap::new(),
-            reads: 0,
             writes: 0,
+            write_log: Vec::new(),
         }
     }
 
@@ -46,7 +46,6 @@ impl TrackingMemory {
 
 impl MemoryBackend for TrackingMemory {
     fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), ProcessError> {
-        let _ = self.reads;
         for (i, slot) in buf.iter_mut().enumerate() {
             let a = addr.checked_add(i as u32).ok_or(ProcessError::InvalidAddress(addr))?;
             *slot = *self.bytes.get(&a).ok_or(ProcessError::InvalidAddress(a))?;
@@ -56,6 +55,7 @@ impl MemoryBackend for TrackingMemory {
 
     fn write(&mut self, addr: u32, bytes: &[u8]) -> Result<(), ProcessError> {
         self.writes += 1;
+        self.write_log.push((addr, bytes.to_vec()));
         for (i, b) in bytes.iter().enumerate() {
             let a = addr.checked_add(i as u32).ok_or(ProcessError::InvalidAddress(addr))?;
             if !self.bytes.contains_key(&a) {
@@ -110,6 +110,23 @@ fn writes_normal_plant_to_held_cursor_object() {
     assert_eq!(mgr.backend().get_i32(cursor + 0x28), 43);
     assert_eq!(mgr.backend().get_i32(cursor + 0x2C), -1);
     assert_eq!(mgr.backend().get_i32(cursor + 0x30), 1);
+    assert_eq!(
+        mgr.backend().write_log,
+        vec![
+            (cursor + 0x2C, (-1i32).to_le_bytes().to_vec()),
+            (cursor + 0x28, 43i32.to_le_bytes().to_vec()),
+            (cursor + 0x30, 1i32.to_le_bytes().to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn initial_slider_reason_preserves_imitater_disabled_notice() {
+    use pvz_trainer::worker::initial_slider_reason;
+    let reason = initial_slider_reason(48).expect("ID 48 must keep disabled reason");
+    assert!(reason.contains("disabled"));
+    assert!(initial_slider_reason(0).is_none());
+    assert!(initial_slider_reason(49).is_none());
 }
 
 #[test]

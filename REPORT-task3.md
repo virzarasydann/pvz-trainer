@@ -1,75 +1,66 @@
-# Report — Task 3: Plant Slider and Hotkeys (Imitater 48 disabled)
+# Report — Task 3: Plant Slider and Hotkeys (revision 2, review defects fixed)
 
 Date: 2026-12-19. Executor: Antigravity (ThinkPad Linux, `virza-thinkpad-x240`).
 Plan reference: `PLAN.md` Task 3. Profile consumed: `profile-5f650f52.toml`.
 Task 2 baseline: commit `ade15a5` (accepted on Windows PC in `MANUAL-GATE-task2.md`).
+Supersedes revision 1 (`d53b3b4`) after Muse code review.
 
 ## Summary
 
-Implemented only Task 3 (plant slider IDs `0..=52`, `ID: Name` label, `<`/`>` buttons, `PageUp`/`PageDown` hotkeys) on `main`, without merging `wip/tasks-2-5`. Per user instruction, **Imitater (ID 48) stays experimental and disabled** (returns `FeatureError::ImitaterDisabled` with zero memory writes) until runtime planting testing passes. Explode-o-nut (49), Giant Wall-nut (50), Sprout (51), and Backwards Repeater (52) remain selectable and active on the slider.
+Fixed all four minor defects raised in Muse's review of `REPORT-task3.md` revision 1. **Imitater (ID 48) stays experimental and disabled** (zero memory writes), Explode-o-nut (`49`) and Giant Wall-nut (`50`) remain active on the slider, `PageUp`/`PageDown` remain edge-triggered only when PvZ is foreground (or trainer focused), and Task 4 has **not** started. `DESIGN.md` remains the Task 7 polish spec and `src/ui.rs` was not modified in revision 2.
 
-UI changes in `src/ui.rs` are minimal and functional only (PageUp/PageDown input, active reason text line, hotkey footnote); `DESIGN.md` remains the Task 7 polish spec and nothing conflicts with it.
+## Review Defects Fixed (with evidence)
 
-## Implementation Details
+1. **Misleading `"Enter a level to apply held seed."` message (`src/worker.rs`)**
+   - Problem: Moving the slider on the menu did not queue an apply on level entry, so the message implied behavior that did not happen.
+   - Decision & Fix: Changed the message to `"No active level. Move slider or press PageUp/PageDown inside a level."` instead of auto-applying on level creation (avoids writing `cursor.mode = 1` prematurely during the Choose Your Seeds screen before the player finishes picking seeds).
+   - Evidence: Code inspection of `apply_slider_plant` in `src/worker.rs`.
 
-### 1. Held seed writer (`src/features/plant_slider.rs`)
-- Validates `plant_id <= 52` first, returning `FeatureError::InvalidPlantId(id)` with zero memory reads or writes for `53..=255`.
-- Rejects `plant_id == 48` (Imitater) with `FeatureError::ImitaterDisabled` and zero memory reads or writes while experimental/disabled.
-- Reads `board` via `[[0x7296FC] + 0x868]`, then **dereferences** `cursor = read_u32(board + 0x150)` (`CursorObject*`; arithmetic check: `0x15C - 0x150 = 0x0C < 0x30`, so `board + 0x150` is a pointer, not an inline struct).
-- Returns `FeatureError::NoActiveBoard` with zero writes if `board == 0` or `cursor == 0`.
-- Writes to `cursor` on change only (not every 100 ms, so normal seed-packet picking still works):
-  - `+0x28` (`type`, `i32`) = `plant_id as i32`
-  - `+0x2C` (`imitater_type`, `i32`) = `-1`
-  - `+0x30` (`mode`, `i32`) = `1` (`mode_plant`)
-- `+0x24` (`packet_index`) is left untouched (matches `TASK0-REPORT.md`); flagged below for Windows runtime verification.
+2. **`refresh_feature_availability` cleared `slider.reason` on attach (`src/worker.rs`)**
+   - Problem: If `48: Imitater` was saved as `selected_plant_id` across restarts, `refresh_feature_availability` (and the matched branch in `apply_profile_lookup`) overwrote `slider.reason` with `None`, hiding the disabled reason until the slider moved.
+   - Fix: Added `pub fn initial_slider_reason(plant_id: u8) -> Option<String>` sharing `IMITATER_DISABLED_REASON` and called it in both `apply_profile_lookup` and `refresh_feature_availability`.
+   - Evidence: `tests/plant_slider.rs::initial_slider_reason_preserves_imitater_disabled_notice` (PASS).
 
-### 2. Hotkeys (`src/process.rs`, `src/worker.rs`, `src/ui.rs`)
-- Added `Win32_UI_Input_KeyboardAndMouse` and `Win32_UI_WindowsAndMessaging` features in `Cargo.toml`.
-- `GameProcess::is_foreground()` checks `GetForegroundWindow()` + `GetWindowThreadProcessId()` equals the attached PvZ PID.
-- `HotkeyPoller` polls edge-triggered `VK_PRIOR` (`PageUp`, `+1`) and `VK_NEXT` (`PageDown`, `-1`) at 10 Hz only while the game window has focus, so keys typed in other apps do not step the slider. `prev_page_up` / `prev_page_down` are gated with `#[cfg(windows)]` for 0 Linux warnings.
-- `src/ui.rs` also handles `egui::Key::PageUp` / `PageDown` when the trainer window itself has focus.
-- Stepping across `47 -> 48 -> 49` still works so Explode-o-nut (`49`) and Giant Wall-nut (`50`) stay reachable while `48` writes no memory and shows the experimental warning.
+3. **Stale warning text for ID 48 in `src/plants.rs`**
+   - Problem: Still told readers it must write `+0x2C`, contradicting the current disabled design.
+   - Fix: Updated to `"Experimental: disabled (no memory written) because writing type ID 48 alone crashes when planted. Stays disabled until runtime planting test passes."`
+   - Evidence: `src/plants.rs` updated; `tests/plants_table.rs` still green (4/4).
 
-### 3. Worker & Fail-Closed Behavior (`src/worker.rs`)
-- Slider activates when attached with a matched profile (and disables on exit/unmatched profile).
-- Preserves Task 1 revision 2 `ErrorLogGate` and `ProfileRetryState` (added `slider_error_gate` for unexpected memory errors; `ImitaterDisabled` and `NoActiveBoard` update the UI notice without log spam).
-- Bypass, Auto 5, and One hit remain disabled in Task 3.
+4. **Safer cursor write order (`src/features/plant_slider.rs`)**
+   - Problem: Wrote `type (+0x28)` before `imitater_type (+0x2C)`, leaving a brief window with the new type paired with a stale imitater field.
+   - Fix: Now writes `imitater_type (+0x2C) = -1` first, then `type (+0x28) = plant_id`, and `mode (+0x30) = 1` last.
+   - Evidence: `tests/plant_slider.rs::writes_normal_plant_to_held_cursor_object` asserts exact `write_log` order `[(cursor + 0x2C, -1), (cursor + 0x28, 43), (cursor + 0x30, 1)]` (PASS).
 
-## Files Added / Changed
-- `Cargo.toml` (two Win32 UI features under `cfg(windows)`)
-- `src/features/mod.rs` (export `plant_slider`, replace `InvalidImitatedPlantId` with `ImitaterDisabled`)
-- `src/features/plant_slider.rs`
-- `src/process.rs` (`is_foreground`, `HotkeyPoller`)
-- `src/worker.rs` (`apply_slider_plant`, `slider_error_gate`, `HotkeyPoller` polling)
-- `src/ui.rs` (`PageUp`/`PageDown` when focused, active slider notice line, hotkey footnote)
-- `tests/plant_slider.rs` (5 tests: rejects `53+` with 0 writes, writes normal plant `43`, writes `49` and `50`, rejects `48` with 0 writes, returns `NoActiveBoard` on null cursor with 0 writes)
-- `NETHER-CONTEXT.md` (updated status and locked choices)
+## Files Changed in Revision 2
+- `src/features/plant_slider.rs` (write order: `+0x2C`, `+0x28`, `+0x30`)
+- `src/plants.rs` (updated ID 48 warning text)
+- `src/worker.rs` (`initial_slider_reason`, shared `IMITATER_DISABLED_REASON`, honest `NoActiveBoard` notice)
+- `tests/plant_slider.rs` (write-order assertion + `initial_slider_reason` test)
 - `REPORT-task3.md` (this file)
 
 ## Verification Evidence (ThinkPad Linux)
-- `cargo test`: **25 passed, 0 failed, 0 warnings**:
-  - `tests/plant_slider.rs`: 5 passed
+- **TDD RED:** `cargo test --test plant_slider` failed before production edits (`E0432`: `initial_slider_reason` not found).
+- **TDD GREEN + full suite:** `cargo test` passed **26 passed, 0 failed, 0 warnings**:
+  - `tests/plant_slider.rs`: 6 passed
   - `tests/features_sun_recharge.rs`: 4 passed
   - `tests/patch_manager.rs`: 5 passed
   - `tests/plants_table.rs`: 4 passed
   - `tests/process_match.rs`: 2 passed
   - `tests/profile_parse.rs`: 2 passed
   - `tests/task1_defects.rs`: 3 passed
-- `cargo build --release --target i686-pc-windows-gnu`: succeeded, 0 warnings (`target/i686-pc-windows-gnu/release/pvz-trainer.exe`, 15M).
-- R-02 check: `grep -rn "—" src/` returned 0 matches.
+- **Windows cross-build (mingw):** `cargo build --release --target i686-pc-windows-gnu` succeeded, 0 warnings (`target/i686-pc-windows-gnu/release/pvz-trainer.exe`, 15M).
+- **R-02 check:** `grep -rn "—" src/` returned 0 matches.
 
 ## Crashes
-None observed in host tests or Windows cross-build. No Windows game run executed yet for Task 3.
+None observed in host tests or Windows cross-build. No Windows game run executed yet on revision 2.
 
-## Not Yet Verified (required on Windows before Task 4)
-- **Cursor dereference check:** Confirm at runtime that `*[board + 0x150]` gives the live `CursorObject` pointer and shows the held seed on screen immediately.
-- **Stale `cursor + 0x24` (`packet_index`) check:** Verify planting from the slider after previously selecting a seed packet does not accidentally trigger cooldown or charge the wrong slot.
-- **In-game acceptance (Level 4-9 or normal level):**
-  - Slide through the entire `0..=52` range with no crash (both trainer and game).
-  - Test `PageUp` / `PageDown` while game has focus (and confirm other apps ignore it).
-  - Confirm `48: Imitater` shows the experimental warning and writes nothing to cursor memory.
-  - Plant Explode-o-nut (`49`), Giant Wall-nut (`50`), Sprout (`51`), and Backwards Repeater (`52`) without crashing; document actual in-game behavior for tooltip updates in Task 7.
-  - Note: planting Cattail directly on land waits for Task 4 Bypass.
+## Not Yet Verified (Windows acceptance required by Muse before Task 4)
+- **Cursor pointer dereference `*[board + 0x150]`:** Still an inference from static offsets (`0x15C - 0x150 = 0x0C < 0x30`) until Windows acceptance proves the held seed renders on the cursor and plants correctly.
+- Slide across `0..=52` with no crash (trainer or game).
+- Held seed visibly updates on cursor; plant from slider after previously selecting a seed packet (verify whether untouched `cursor + 0x24` `packet_index` affects cooldown/sun).
+- Plant `49: Explode-o-nut`, `50: Giant Wall-nut`, `51: Sprout`, and `52: Backwards Repeater`; record actual in-game behavior for Task 7 tooltips.
+- Verify `48: Imitater` refuses to write memory and keeps its disabled reason visible when already selected at attach.
+- Test `PageUp`/`PageDown` while PvZ has focus (and verify other apps ignore it).
 - **Carried open items:**
   - Task 1 Step 5 (non-blocker): elevation error message untested (needs UAC approval).
-  - Task 2: unaffordable-packet dimming under recharge-only untested (sun remained high in `MANUAL-GATE-task2.md`).
+  - Task 2: unaffordable-packet dimming under recharge-only untested (`MANUAL-GATE-task2.md`).

@@ -113,7 +113,7 @@ pub const PLANTS: &[PlantDef] = &[
         prerequisite_id: None,
         prerequisite_note: None,
         experimental: true,
-        warning: Some("Experimental: writing type ID 48 alone crashes when planted. Must also write imitater field (+0x2C); runtime test pending."),
+        warning: Some("Experimental: disabled (no memory written) because writing type ID 48 alone crashes when planted. Stays disabled until runtime planting test passes."),
     },
     PlantDef {
         id: 49,

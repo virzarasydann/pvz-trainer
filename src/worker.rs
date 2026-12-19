@@ -12,6 +12,16 @@ use crate::profile::{load_profile_for_hash, BuildProfile, Settings};
 pub const TICK_INTERVAL: Duration = Duration::from_millis(100);
 pub const PROFILE_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 pub const FEATURE_COUNT: usize = 5;
+const IMITATER_DISABLED_REASON: &str =
+    "Experimental: ID 48 disabled (no memory written) until runtime planting test passes.";
+
+pub fn initial_slider_reason(plant_id: u8) -> Option<String> {
+    if plant_id == plant_slider::IMITATER_ID {
+        Some(IMITATER_DISABLED_REASON.to_string())
+    } else {
+        None
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct ErrorLogGate {
@@ -279,7 +289,7 @@ fn apply_profile_lookup(
             } else {
                 snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
                 snapshot.slider.available = true;
-                snapshot.slider.reason = None;
+                snapshot.slider.reason = initial_slider_reason(snapshot.slider.plant_id);
             }
             *active_profile = profile;
             changed
@@ -320,14 +330,14 @@ fn apply_slider_plant(
             }
             Err(FeatureError::ImitaterDisabled) => {
                 slider_error_gate.clear();
-                snapshot.slider.reason = Some(
-                    "Experimental: ID 48 disabled (no memory written) until runtime planting test passes."
-                        .to_string(),
-                );
+                snapshot.slider.reason = Some(IMITATER_DISABLED_REASON.to_string());
             }
             Err(FeatureError::NoActiveBoard) => {
                 slider_error_gate.clear();
-                snapshot.slider.reason = Some("Enter a level to apply held seed.".to_string());
+                snapshot.slider.reason = Some(
+                    "No active level. Move slider or press PageUp/PageDown inside a level."
+                        .to_string(),
+                );
             }
             Err(e) => {
                 let msg = e.to_string();
@@ -347,7 +357,7 @@ fn refresh_feature_availability(
 ) {
     snapshot.features = FeatureKind::ALL.map(FeatureStatus::disabled_skeleton);
     snapshot.slider.available = true;
-    snapshot.slider.reason = None;
+    snapshot.slider.reason = initial_slider_reason(snapshot.slider.plant_id);
 
     match sun::verify_profile(mgr.backend(), profile) {
         Ok(()) => {
